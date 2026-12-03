@@ -34,8 +34,9 @@ import { MeasuredSummary, PendingPayments, PrivateHint, PrivateOptions, SendSett
 // The pool selector used to hardcode which ids sit under which heading, and the
 // bridge picker named privacycash directly. Both follow the manifests now.
 const SOLANA_POOL_IDS = listProtocols({ chain: 'solana' }).map(({ id }) => id)
-// Pools whose flows the dashboard indexes; NEAR Confidential Intents (lane none) is measured by its own service.
-const OTHER_POOL_IDS = listProtocols().filter(({ chain, indexer }) => chain !== 'solana' && indexer.lane !== 'none').map(({ id }) => id)
+// Pools on /analytics: every one but Curvy, which the page no longer shows.
+const ANALYTICS_IDS = Object.keys(PROTOCOLS).filter((id) => id !== 'curvy')
+const analyticsLabel = (id) => (id === 'nearci' ? 'NEAR CI' : poolLabel(id))
 const BRIDGE_PROTOCOL_ID = listProtocols({ capability: 'bridge' })[0]?.id || null
 const SINGLE_RECIPIENT_IDS = listProtocols().filter(({ recipients }) => !recipients.multi).map(({ id }) => id)
 const SHIELDED_POOL_IDS = listProtocols().filter(({ modules }) => modules.shieldedBalance).map(({ id }) => id)
@@ -1741,7 +1742,7 @@ function LiquidityUniverse() {
   const [selectedPools, setSelectedPools] = useState(SOLANA_POOL_IDS)
 
   const included = summary.pools.filter((pool) => selectedPools.includes(pool.protocol))
-  const totalTvl = summary.pools.reduce((sum, pool) => sum + pool.tvl, 0)
+  const totalTvl = summary.pools.reduce((sum, pool) => sum + (SOLANA_POOL_IDS.includes(pool.protocol) ? pool.tvl : 0), 0)
   const selectedTvl = included.reduce((sum, pool) => sum + pool.tvl, 0)
   const inflow = included.reduce((sum, pool) => sum + pool.inflow, 0); const outflow = included.reduce((sum, pool) => sum + pool.outflow, 0)
   const inflowEvents = included.reduce((sum, pool) => sum + pool.inflowEvents, 0); const outflowEvents = included.reduce((sum, pool) => sum + pool.outflowEvents, 0)
@@ -1753,7 +1754,7 @@ function LiquidityUniverse() {
       <LiquidityFlow selectedTvl={selectedTvl} totalTvl={totalTvl} inflowEvents={inflowEvents} outflowEvents={outflowEvents} />
       <div className="tvlReadout"><span>TVL</span><strong>{summary.loading ? 'Loading…' : money(selectedTvl)}</strong><small>{included.length ? included.map((pool) => poolLabel(pool.protocol)).join(' + ') : 'No pools selected'}</small></div>
     </div>
-    <div className="poolSelector"><div className="poolGroup"><small>Solana native</small><div>{sortByTvl(SOLANA_POOL_IDS, summary.pools).map(poolButton)}</div></div><div className="poolGroup others"><small>Other chains</small><div>{sortByTvl(OTHER_POOL_IDS, summary.pools).map(poolButton)}</div></div></div>
+    <div className="poolSelector"><div className="poolGroup"><small>Solana native</small><div>{sortByTvl(SOLANA_POOL_IDS, summary.pools).map(poolButton)}</div></div></div>
   </section>
 }
 
@@ -1783,7 +1784,7 @@ function RecentActivity({ analytics, loading, protocol }) {
       setMore(result.flows.length < MORE_PAGE ? 'end' : 'idle')
     } catch { setMore('error') }
   }
-  return <section className="panel recent"><div className="panelHead"><div><h2>Recent activity</h2><p>Latest external flows</p></div><a className="ghost" href={analytics.explorerAccount || `https://solscan.io/account/${analytics.programId || ''}`} target="_blank" rel="noreferrer">{analytics.chain === 'arbitrum' ? 'Arbiscan' : analytics.chain === 'near' ? 'NearBlocks' : 'Solscan'} <ArrowUpRight /></a></div><div className="table"><div className="tr th"><span>Time</span><span>Participant</span><span>Type</span><span>Amount</span><span>Transaction</span></div>{!rows.length && <div className="empty">{loading ? 'Loading stored data…' : 'No external flows in this window'}</div>}{rows.map((flow) => <div className="tr" key={flow.id}><span>{age(flow.timestamp)}</span><code>{short(flow.participant)}</code><span className={`direction ${flow.flowType}`}><i />{ci ? CI_TYPE_NAMES[flow.flowType] : flow.flowType.replace('_', ' ')}</span><b>{flowAmount(flow.amount, flow.asset)} {flow.asset}{flow.counterAsset ? ` → ${flow.counterAsset}` : ''}{ci && flow.network ? <small className="flowNetwork"> {flow.network}</small> : null}</b><a className="tx" href={`${analytics.explorerTransaction || 'https://solscan.io/tx/'}${flow.signature}`} target="_blank" rel="noreferrer">{short(flow.signature)} <ExternalLink /></a></div>)}</div>
+  return <section className="panel recent"><div className="panelHead"><div><h2>Recent activity</h2><p>Latest external flows</p></div><a className="ghost" href={analytics.explorerAccount || `https://solscan.io/account/${analytics.programId || ''}`} target="_blank" rel="noreferrer">{analytics.chain === 'near' ? 'NearBlocks' : 'Solscan'} <ArrowUpRight /></a></div><div className="table"><div className="tr th"><span>Time</span><span>Participant</span><span>Type</span><span>Amount</span><span>Transaction</span></div>{!rows.length && <div className="empty">{loading ? 'Loading stored data…' : 'No external flows in this window'}</div>}{rows.map((flow) => <div className="tr" key={flow.id}><span>{age(flow.timestamp)}</span><code>{short(flow.participant)}</code><span className={`direction ${flow.flowType}`}><i />{ci ? CI_TYPE_NAMES[flow.flowType] : flow.flowType.replace('_', ' ')}</span><b>{flowAmount(flow.amount, flow.asset)} {flow.asset}{flow.counterAsset ? ` → ${flow.counterAsset}` : ''}{ci && flow.network ? <small className="flowNetwork"> {flow.network}</small> : null}</b><a className="tx" href={`${analytics.explorerTransaction || 'https://solscan.io/tx/'}${flow.signature}`} target="_blank" rel="noreferrer">{short(flow.signature)} <ExternalLink /></a></div>)}</div>
     {rows.length >= RECENT_SHOWN && more !== 'end' && <div className="loadMore"><button type="button" className="ghost" onClick={loadMore} disabled={more === 'loading'}>{more === 'loading' ? 'Loading…' : more === 'error' ? 'Could not load, try again' : 'Load more'}</button></div>}
   </section>
 }
@@ -1834,12 +1835,12 @@ function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLau
   const hourBuckets = activity.timeDistribution || []
   const peakCount = Math.max(0, ...amountBuckets.map((bucket) => bucket.count))
   const utcHour = new Date().getUTCHours()
-  const problems = <ProblemRing protocol={protocol} name={poolLabel(protocol)} />
+  const problems = <ProblemRing protocol={protocol} name={analyticsLabel(protocol)} />
 
   return <div className="protocolPage">
-    <header className="analyticsHeader"><div><h1>Pool privacy</h1><p>How often withdrawals pointed to one wallet in the last 30 days. Most of it comes down to how people use a pool.</p></div><div className="analyticsActions"><a className="ghost launchApp" href="/" onClick={onLaunchApp}>Send privately <ArrowUpRight /></a></div></header>
+    <header className="analyticsHeader"><div><h1>Pool privacy</h1></div><div className="analyticsActions"><a className="ghost launchApp" href="/" onClick={onLaunchApp}>Send privately <ArrowUpRight /></a></div></header>
     <LiquidityUniverse />
-    <div className="analyticsProtocolTabs" aria-label="Analytics project">{sortByTvl(Object.keys(PROTOCOLS), poolSizes.pools).map((id) => <button type="button" className={protocol === id ? 'on' : ''} onClick={() => { if (id !== protocol) track('protocol_selected', { protocol: id, where: 'analytics' }); onSelectProtocol(id) }} key={id}><ProtocolLogo protocol={id} name={poolLabel(id)} /><span>{poolLabel(id)}</span></button>)}</div>
+    <div className="analyticsProtocolTabs" aria-label="Analytics project">{sortByTvl(ANALYTICS_IDS, poolSizes.pools).map((id) => <button type="button" className={protocol === id ? 'on' : ''} onClick={() => { if (id !== protocol) track('protocol_selected', { protocol: id, where: 'analytics' }); onSelectProtocol(id) }} key={id}><ProtocolLogo protocol={id} name={analyticsLabel(id)} /><span>{analyticsLabel(id)}</span></button>)}</div>
     <div className="analyticsToolbar">
       <div className="viewTabs" role="tablist" aria-label="View">
         <button type="button" role="tab" aria-selected={view === 'privacy'} disabled={!traced} onClick={() => setTab('privacy')}>Privacy{!traced && <em>Soon</em>}</button>
@@ -1869,8 +1870,6 @@ function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLau
 
     <RecentActivity key={`${protocol}:${shownRange}`} analytics={analytics} loading={loading} protocol={protocol} />
     </>}
-    {ci ? <footer>Collected from FastNEAR by DarkSol’s nearci service <span>•</span> CI Treasury on intents.near <span>•</span> {PROTOCOLS.nearci.fees.policyLabel} ({PROTOCOLS.nearci.fees.policyDetail})</footer>
-      : <footer>Postgres analytics <span>•</span> Indexed by the separate {analytics.indexedVia === 'alchemy' ? 'Alchemy / Arbitrum' : 'Helius / Solana'} backend <span>•</span> {analytics.feePolicy?.label} ({analytics.feePolicy?.detail})</footer>}
   </div>
 }
 

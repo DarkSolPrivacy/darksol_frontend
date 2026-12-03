@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { ArrowUpRight, CircleHelp } from 'lucide-react'
 import { PRIVACY_POOLS, SOON_CLUES, outsideSummary, privacyTiles, ruleRows } from './pool-privacy.js'
 
-const RANGE_TEXT = { '1H': 'last hour', '6H': 'last 6 hours', '1D': 'last 24 hours', '30D': 'last 30 days', '90D': 'last 90 days' }
 
 /** A "?" that shows what a figure means on hover or tap, so the page itself stays short. */
 export function Hint({ text }) {
@@ -32,11 +31,11 @@ function usePoolPrivacy(protocol, range) {
 
 // The top of a privacy view: `aside` (the bank & exchange ring) on the left, when
 // it has data, beside the headline tiles.
-function PrivacyTop({ aside, title, note, tiles }) {
+function PrivacyTop({ aside, title, tiles }) {
   return <div className="privacyTop">
     {aside}
     <div className="privacyGives">
-      <div className="sectionTitle"><h2>{title}</h2><span>{note}</span></div>
+      <div className="sectionTitle"><h2>{title}</h2></div>
       <section className="activityMetrics privacyMetrics">{tiles.map(({ label, value, note: small, hint }) => <div className="metric" key={label}><p>{label}<Hint text={hint} /></p><strong>{value}</strong><small>{small}</small></div>)}</section>
     </div>
   </div>
@@ -48,7 +47,7 @@ export default function PoolPrivacy({ protocol, range, aside }) {
   const rules = ruleRows(stats)
   const outside = outsideSummary(stats.outside24h)
   return <section className="poolPrivacy" aria-label="Pool privacy">
-    <PrivacyTop aside={aside} title="What gives withdrawals away" note={`${RANGE_TEXT[range]} · ${stats.withdrawals.toLocaleString('en-US')} withdrawals`} tiles={privacyTiles(stats)} />
+    <PrivacyTop aside={aside} title="What gives withdrawals away" tiles={privacyTiles(stats)} />
     <div className="analyticsRow">
       <section className="panel privacyRules">
         <div className="panelHead"><div><h2>Why one wallet stood out</h2><p>The rule that pointed to one wallet</p></div><a className="ghost" href="/trace">Trace one <ArrowUpRight /></a></div>
@@ -89,7 +88,7 @@ export function NearCiPrivacy({ aside }) {
       .catch((error) => { if (error.name !== 'AbortError') setFailed(true) })
     return () => controller.abort()
   }, [])
-  if (!stats) return failed ? <section className="notice"><span>NEAR Confidential Intents measurements are still loading; try again in a few minutes.</span></section> : null
+  if (!stats) return failed ? <section className="notice"><span>NEAR CI measurements are still loading; try again in a few minutes.</span></section> : null
   const days = Math.round((Date.parse(stats.window.to) - Date.parse(stats.window.from)) / 86_400_000)
   const max = Math.max(1, ...CI_RULES.map(([rule]) => stats.rules[rule] ?? 0))
   const tiles = [
@@ -98,8 +97,8 @@ export function NearCiPrivacy({ aside }) {
     { label: 'Only look-alike nearby', value: pct(stats.rules.value, stats.considered), note: 'within 2% in dollars, 5 minutes', hint: 'No other entry of a similar dollar value in the 5 minutes before the exit, whatever the token.' },
     { label: 'User entries', value: stats.entries.toLocaleString('en-US'), note: `$${Math.round(stats.volumeUsd / 1e6).toLocaleString('en-US')}M in ${days} days`, hint: 'Deposits into the CI Treasury by accounts other than market makers.' },
   ]
-  return <section className="poolPrivacy" aria-label="NEAR Confidential Intents privacy">
-    <PrivacyTop aside={aside} title="What gives NEAR Confidential Intents swaps away" note={`last ${days} days · ${stats.considered.toLocaleString('en-US')} exits`} tiles={tiles} />
+  return <section className="poolPrivacy" aria-label="NEAR CI privacy">
+    <PrivacyTop aside={aside} title="What gives NEAR CI swaps away" tiles={tiles} />
     <div className="analyticsRow">
       <section className="panel privacyRules">
         <div className="panelHead"><div><h2>Why one entry stood out</h2><p>The clue that paired an exit with its entry</p></div></div>
