@@ -12,7 +12,7 @@ const MARKS = {
 }
 // Clockwise from 12 o'clock, 60° each; every other platform is Others. Marks and
 // short names sit at the sides, where a slice is narrowest across.
-const SLICES = [['binance', 'Binance'], ['revolut', 'Revolut'], ['coinbase', 'Coinbase'], ['redotpay', 'RedotPay'], ['okx', 'OKX'], ['other', 'Others']]
+const SLICES = [['other', 'Others'], ['revolut', 'Revolut'], ['coinbase', 'Coinbase'], ['redotpay', 'RedotPay'], ['okx', 'OKX'], ['binance', 'Binance']]
 const C = 120, OUTER = 116, INNER = 70, MID = (OUTER + INNER) / 2, GAP = 1.2
 
 const rad = (deg) => deg * Math.PI / 180
