@@ -9,7 +9,7 @@ import PaymentCheckout from './payment-checkout.jsx'
 import TracePage from './traceability.jsx'
 import PoolPrivacy, { NearCiPrivacy } from './pool-privacy.jsx'
 import { PRIVACY_POOLS } from './pool-privacy.js'
-import ProblemScore from './problem-score.jsx'
+import ProblemRing from './problem-ring.jsx'
 import { dropCampaignTags, recordPageView } from './page-views.js'
 import { failureReason, track } from './product-events.js'
 import { noWalletLinks, useWalletSession } from './wallet-session.js'
@@ -1834,7 +1834,7 @@ function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLau
   const hourBuckets = activity.timeDistribution || []
   const peakCount = Math.max(0, ...amountBuckets.map((bucket) => bucket.count))
   const utcHour = new Date().getUTCHours()
-  const problems = <ProblemScore protocol={protocol} name={poolLabel(protocol)} />
+  const problems = <ProblemRing protocol={protocol} name={poolLabel(protocol)} />
 
   return <div className="protocolPage">
     <header className="analyticsHeader"><div><h1>Pool privacy</h1><p>How often withdrawals pointed to one wallet in the last 30 days. Most of it comes down to how people use a pool.</p></div><div className="analyticsActions"><a className="ghost launchApp" href="/" onClick={onLaunchApp}>Send privately <ArrowUpRight /></a></div></header>
