@@ -89,6 +89,6 @@ export function readLines({ known, page, pages }) {
   const left = Math.max(1, Math.round(((total - page + 1) * STEP_SECONDS.page) / 60))
   const minutes = `about ${left} min left`
   return known
-    ? { text: `Catching up on Umbra v2… (page ${page} of ${total})`, note: `Reading what happened in the pool since your last visit: ${minutes}.` }
-    : { text: `Setting up Umbra v2 on this device… (page ${page} of ${total})`, note: `First time here: Umbra v2 checks the pool's notes since you registered, in your browser, to find your funds, so nobody else learns which are yours. This happens only once: ${minutes}. Next time it takes seconds.` }
+    ? { text: `Catching up on Nimbus… (page ${page} of ${total})`, note: `Reading what happened in the pool since your last visit: ${minutes}.` }
+    : { text: `Setting up Nimbus on this device… (page ${page} of ${total})`, note: `First time here: Nimbus checks the pool's notes since you registered, in your browser, to find your funds, so nobody else learns which are yours. This happens only once: ${minutes}. Next time it takes seconds.` }
 }
