@@ -7,7 +7,7 @@ import PaymentLinks, { PAUSED, POOLS, PoolPicker, PoolSort, forgetAccess, poolHi
 import { PAYMENT_ASSETS, cloakMinimum } from './payment-assets.js'
 import PaymentCheckout from './payment-checkout.jsx'
 import TracePage from './traceability.jsx'
-import PoolPrivacy, { NearCiPrivacy } from './pool-privacy.jsx'
+import PoolPrivacy, { NearCiPrivacy, loadNearCiStats } from './pool-privacy.jsx'
 import { PRIVACY_POOLS } from './pool-privacy.js'
 import ProblemRing from './problem-ring.jsx'
 import { dropCampaignTags, recordPageView } from './page-views.js'
@@ -1794,6 +1794,7 @@ function RecentActivity({ analytics, loading, protocol }) {
 
 function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLaunchApp }) {
   const poolSizes = usePoolSummary()
+  useEffect(() => { loadNearCiStats().catch(() => {}) }, [])
   const [range, setRange] = useState('30D')
   const [token, setToken] = useState('USDC')
   // Privacy leads; the flow charts are for whoever wants the raw activity.

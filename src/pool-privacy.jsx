@@ -9,24 +9,28 @@ export function Hint({ text }) {
 }
 
 // GET /api/pool-privacy for the dashboard's pool and range, every 30 s like the
-// rest of the page. Null until the backend has stats for it: then the section
-// stays hidden instead of showing zeros.
+// rest of the page. Null when the backend has no stats for it: then the section
+// stays hidden instead of showing zeros. While another pool or range loads, the
+// last stats stay on screen, marked stale, so switching tabs neither empties the
+// page nor scrolls it; kept outside the component to survive a visit to NEAR CI.
+let lastShown = null
 function usePoolPrivacy(protocol, range) {
-  const [stats, setStats] = useState(null)
+  const key = `${protocol}:${range}`
+  const [shown, setShown] = useState(lastShown)
   useEffect(() => {
-    setStats(null)
-    if (!PRIVACY_POOLS.includes(protocol)) return undefined
+    if (!PRIVACY_POOLS.includes(protocol)) { setShown(null); return undefined }
     const controller = new AbortController()
     async function load() {
       try {
         const response = await fetch(`/api/pool-privacy?protocol=${protocol}&interval=${range.toLowerCase()}`, { signal: controller.signal })
-        setStats(response.ok ? await response.json() : null)
-      } catch (error) { if (error.name !== 'AbortError') setStats(null) }
+        lastShown = response.ok ? { key, stats: await response.json() } : null
+        setShown(lastShown)
+      } catch (error) { if (error.name !== 'AbortError') setShown(null) }
     }
     load(); const timer = setInterval(load, 30_000)
     return () => { controller.abort(); clearInterval(timer) }
-  }, [protocol, range])
-  return stats
+  }, [protocol, range, key])
+  return shown && { stats: shown.stats, stale: shown.key !== key }
 }
 
 // The top of a privacy view: `aside` (the bank & exchange ring) on the left, when
@@ -42,11 +46,12 @@ function PrivacyTop({ aside, title, tiles }) {
 }
 
 export default function PoolPrivacy({ protocol, range, aside }) {
-  const stats = usePoolPrivacy(protocol, range)
-  if (!stats) return null
+  const shown = usePoolPrivacy(protocol, range)
+  if (!shown) return null
+  const { stats, stale } = shown
   const rules = ruleRows(stats)
   const outside = outsideSummary(stats.outside24h)
-  return <section className="poolPrivacy" aria-label="Pool privacy">
+  return <section className={`poolPrivacy${stale ? ' stale' : ''}`} aria-label="Pool privacy" aria-busy={stale}>
     <PrivacyTop aside={aside} title="What gives withdrawals away" tiles={privacyTiles(stats)} />
     <div className="analyticsRow">
       <section className="panel privacyRules">
@@ -78,15 +83,23 @@ const pct = (part, whole) => whole ? `${Math.round(100 * part / whole)}%` : '—
  * docs/NEAR_CI.md): what the linker pairs over the CI Treasury's public flows,
  * and how often a typical DarkSol send would be traced. GET /api/near-ci/stats.
  */
+// One request per page load, started when /analytics opens (loadNearCiStats),
+// so the NEAR CI tab shows at once instead of emptying and scrolling the page.
+// A failure retries on the next call.
+let ciStats = null, ciRequest = null
+export function loadNearCiStats() {
+  ciRequest ??= fetch('/api/near-ci/stats').then((response) => (response.ok ? response.json() : Promise.reject(new Error('unavailable'))))
+    .then((data) => (ciStats = data), (error) => { ciRequest = null; throw error })
+  return ciRequest
+}
+
 export function NearCiPrivacy({ aside }) {
-  const [stats, setStats] = useState(null)
+  const [stats, setStats] = useState(ciStats)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    const controller = new AbortController()
-    fetch('/api/near-ci/stats', { signal: controller.signal })
-      .then(async (response) => { if (!response.ok) throw new Error('unavailable'); setStats(await response.json()) })
-      .catch((error) => { if (error.name !== 'AbortError') setFailed(true) })
-    return () => controller.abort()
+    let live = true
+    loadNearCiStats().then((data) => { if (live) setStats(data) }, () => { if (live) setFailed(true) })
+    return () => { live = false }
   }, [])
   if (!stats) return failed ? <section className="notice"><span>NEAR CI measurements are still loading; try again in a few minutes.</span></section> : null
   const days = Math.round((Date.parse(stats.window.to) - Date.parse(stats.window.from)) / 86_400_000)
