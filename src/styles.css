@@ -1345,7 +1345,9 @@ label.privRow { cursor: pointer; }
 .problemRing, .privacyGives { display: flex; flex-direction: column; min-width: 0; }
 .privacyTop .sectionTitle { min-height: var(--control-sm); align-items: center; margin: 0 0 12px; }
 .privacyTop .activityMetrics { flex: 1; margin-bottom: 0; }
-.problemRing .ghost { height: var(--control-sm); font-size: 12px; }
+.ringReport { align-self: center; display: inline-flex; align-items: center; gap: 4px; color: var(--text-tertiary); font-size: 12px; text-decoration: none; }
+.ringReport:hover, .ringReport:focus-visible { color: var(--text-primary); }
+.ringReport svg { width: 13px; height: 13px; }
 @media (min-width: 1051px) {
   .privacyTop:has(> .problemRing) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .privacyTop:has(> .problemRing) .activityMetrics { grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; }

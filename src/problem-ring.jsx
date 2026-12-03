@@ -54,7 +54,7 @@ export default function ProblemRing({ protocol, name }) {
   // The box sits just outside the ring, pushed away from it along the slice's middle.
   const angle = rad(index * 60 + 30), [bx, by] = at(index * 60 + 30, OUTER + 8).map(Number)
   return <section className="problemRing" aria-label="Bank and exchange problems">
-    <div className="sectionTitle"><h2>Bank &amp; exchange problems</h2><a className="ghost" href={SUPPORT_BOT} target="_blank" rel="noreferrer">Report <ArrowUpRight /></a></div>
+    <div className="sectionTitle"><h2>Bank &amp; exchange problems</h2></div>
     <div className="ringArea">
       <div className="problemFigure" onMouseLeave={() => setActive(null)}>
         <svg viewBox="0 0 240 240">
@@ -76,5 +76,6 @@ export default function ProblemRing({ protocol, name }) {
           <b>{SLICES[index][1]}</b>{shown ? <strong>{words(shown)}</strong> : <span>No incidents</span>}</p>}
       </div>
     </div>
+    <a className="ringReport" href={SUPPORT_BOT} target="_blank" rel="noreferrer">Report <ArrowUpRight /></a>
   </section>
 }

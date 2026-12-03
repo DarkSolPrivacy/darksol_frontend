@@ -34,9 +34,10 @@ import { MeasuredSummary, PendingPayments, PrivateHint, PrivateOptions, SendSett
 // The pool selector used to hardcode which ids sit under which heading, and the
 // bridge picker named privacycash directly. Both follow the manifests now.
 const SOLANA_POOL_IDS = listProtocols({ chain: 'solana' }).map(({ id }) => id)
-// Pools on /analytics: every one but Curvy, which the page no longer shows.
+// Pools on /analytics: every one but Curvy, which the page no longer shows, some under shorter names.
 const ANALYTICS_IDS = Object.keys(PROTOCOLS).filter((id) => id !== 'curvy')
-const analyticsLabel = (id) => (id === 'nearci' ? 'NEAR CI' : poolLabel(id))
+const ANALYTICS_NAMES = { nearci: 'NEAR CI', umbrav2: 'Nimbus' }
+const analyticsLabel = (id) => ANALYTICS_NAMES[id] ?? poolLabel(id)
 const BRIDGE_PROTOCOL_ID = listProtocols({ capability: 'bridge' })[0]?.id || null
 const SINGLE_RECIPIENT_IDS = listProtocols().filter(({ recipients }) => !recipients.multi).map(({ id }) => id)
 const SHIELDED_POOL_IDS = listProtocols().filter(({ modules }) => modules.shieldedBalance).map(({ id }) => id)
@@ -1721,12 +1722,14 @@ function subscribePoolSummary(listener) {
   }
 }
 
-// Pool chips and protocol tabs both rank by live TVL, biggest first. Until the
-// summary lands every pool reads 0 and the sort is stable, so the manifest
-// order shows through instead of an empty row.
-function sortByTvl(ids, pools) {
+// Pool chips and protocol tabs: Privacy Cash and Cloak first, then the rest by
+// live TVL, biggest first. Until the summary lands every other pool reads 0 and
+// the sort is stable, so the manifest order shows through.
+const FIRST_POOLS = ['privacycash', 'cloakc']
+function poolOrder(ids, pools) {
   const tvl = (id) => pools.find((pool) => pool.protocol === id)?.tvl || 0
-  return [...ids].sort((first, second) => tvl(second) - tvl(first))
+  const first = (id) => (FIRST_POOLS.includes(id) ? FIRST_POOLS.indexOf(id) : FIRST_POOLS.length)
+  return [...ids].sort((a, b) => first(a) - first(b) || tvl(b) - tvl(a))
 }
 
 function usePoolSummary() {
@@ -1747,14 +1750,14 @@ function LiquidityUniverse() {
   const inflow = included.reduce((sum, pool) => sum + pool.inflow, 0); const outflow = included.reduce((sum, pool) => sum + pool.outflow, 0)
   const inflowEvents = included.reduce((sum, pool) => sum + pool.inflowEvents, 0); const outflowEvents = included.reduce((sum, pool) => sum + pool.outflowEvents, 0)
   const togglePool = (id) => setSelectedPools((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
-  const poolButton = (id) => { const pool = summary.pools.find((item) => item.protocol === id); const active = selectedPools.includes(id); return <button type="button" className={active ? 'selected' : ''} aria-pressed={active} onClick={() => togglePool(id)} key={id}><ProtocolLogo protocol={id} name={poolLabel(id)} /><span>{poolLabel(id)}<small>{summary.loading ? 'Loading…' : money(pool?.tvl || 0)}</small></span><i /></button> }
+  const poolButton = (id) => { const pool = summary.pools.find((item) => item.protocol === id); const active = selectedPools.includes(id); return <button type="button" className={active ? 'selected' : ''} aria-pressed={active} onClick={() => togglePool(id)} key={id}><ProtocolLogo protocol={id} name={analyticsLabel(id)} /><span>{analyticsLabel(id)}<small>{summary.loading ? 'Loading…' : money(pool?.tvl || 0)}</small></span><i /></button> }
   return <section className="liquidityUniverse" aria-label="Privacy pool liquidity and capital flow">
     <div className="universeCopy"><p className="eyebrow">Live private liquidity</p><h2>Every deposit is public. The crowd hides the withdrawal.</h2><p>Anyone can see money go into a privacy pool. What keeps a withdrawal private is how many others it could have come from.</p><div className="universeLegend"><span className="in"><i /> Inflow {money(inflow)}</span><span className="out"><i /> Withdrawals {money(outflow)}</span></div><div className="normalization">Pool area is scaled against all protocols <b>{money(totalTvl)}</b></div></div>
     <div className="liquidityVisual">
       <LiquidityFlow selectedTvl={selectedTvl} totalTvl={totalTvl} inflowEvents={inflowEvents} outflowEvents={outflowEvents} />
-      <div className="tvlReadout"><span>TVL</span><strong>{summary.loading ? 'Loading…' : money(selectedTvl)}</strong><small>{included.length ? included.map((pool) => poolLabel(pool.protocol)).join(' + ') : 'No pools selected'}</small></div>
+      <div className="tvlReadout"><span>TVL</span><strong>{summary.loading ? 'Loading…' : money(selectedTvl)}</strong><small>{included.length ? poolOrder(included.map((pool) => pool.protocol), summary.pools).map(analyticsLabel).join(' + ') : 'No pools selected'}</small></div>
     </div>
-    <div className="poolSelector"><div className="poolGroup"><small>Solana native</small><div>{sortByTvl(SOLANA_POOL_IDS, summary.pools).map(poolButton)}</div></div></div>
+    <div className="poolSelector"><div className="poolGroup"><small>Solana native</small><div>{poolOrder(SOLANA_POOL_IDS, summary.pools).map(poolButton)}</div></div></div>
   </section>
 }
 
@@ -1840,7 +1843,7 @@ function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLau
   return <div className="protocolPage">
     <header className="analyticsHeader"><div><h1>Pool privacy</h1></div><div className="analyticsActions"><a className="ghost launchApp" href="/" onClick={onLaunchApp}>Send privately <ArrowUpRight /></a></div></header>
     <LiquidityUniverse />
-    <div className="analyticsProtocolTabs" aria-label="Analytics project">{sortByTvl(ANALYTICS_IDS, poolSizes.pools).map((id) => <button type="button" className={protocol === id ? 'on' : ''} onClick={() => { if (id !== protocol) track('protocol_selected', { protocol: id, where: 'analytics' }); onSelectProtocol(id) }} key={id}><ProtocolLogo protocol={id} name={analyticsLabel(id)} /><span>{analyticsLabel(id)}</span></button>)}</div>
+    <div className="analyticsProtocolTabs" aria-label="Analytics project">{poolOrder(ANALYTICS_IDS, poolSizes.pools).map((id) => <button type="button" className={protocol === id ? 'on' : ''} onClick={() => { if (id !== protocol) track('protocol_selected', { protocol: id, where: 'analytics' }); onSelectProtocol(id) }} key={id}><ProtocolLogo protocol={id} name={analyticsLabel(id)} /><span>{analyticsLabel(id)}</span></button>)}</div>
     <div className="analyticsToolbar">
       <div className="viewTabs" role="tablist" aria-label="View">
         <button type="button" role="tab" aria-selected={view === 'privacy'} disabled={!traced} onClick={() => setTab('privacy')}>Privacy{!traced && <em>Soon</em>}</button>
