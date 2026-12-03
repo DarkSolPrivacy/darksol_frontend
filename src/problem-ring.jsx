@@ -76,6 +76,6 @@ export default function ProblemRing({ protocol, name }) {
           <b>{SLICES[index][1]}</b>{shown ? <strong>{words(shown)}</strong> : <span>No incidents</span>}</p>}
       </div>
     </div>
-    <a className="ringReport" href={SUPPORT_BOT} target="_blank" rel="noreferrer">Report <ArrowUpRight /></a>
+    <a className="ringReport" href={SUPPORT_BOT} target="_blank" rel="noreferrer">Report an incident <ArrowUpRight /></a>
   </section>
 }
