@@ -9,6 +9,7 @@ import PaymentCheckout from './payment-checkout.jsx'
 import TracePage from './traceability.jsx'
 import PoolPrivacy, { NearCiPrivacy } from './pool-privacy.jsx'
 import { PRIVACY_POOLS } from './pool-privacy.js'
+import ProblemScore from './problem-score.jsx'
 import { dropCampaignTags, recordPageView } from './page-views.js'
 import { failureReason, track } from './product-events.js'
 import { noWalletLinks, useWalletSession } from './wallet-session.js'
@@ -1838,6 +1839,7 @@ function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLau
     <header className="analyticsHeader"><div><h1>Pool privacy</h1><p>How often withdrawals pointed to one wallet in the last 30 days. Most of it comes down to how people use a pool.</p></div><div className="analyticsActions"><a className="ghost launchApp" href="/" onClick={onLaunchApp}>Send privately <ArrowUpRight /></a></div></header>
     <LiquidityUniverse />
     <div className="analyticsProtocolTabs" aria-label="Analytics project">{sortByTvl(Object.keys(PROTOCOLS), poolSizes.pools).map((id) => <button type="button" className={protocol === id ? 'on' : ''} onClick={() => { if (id !== protocol) track('protocol_selected', { protocol: id, where: 'analytics' }); onSelectProtocol(id) }} key={id}><ProtocolLogo protocol={id} name={poolLabel(id)} /><span>{poolLabel(id)}</span></button>)}</div>
+    <ProblemScore protocol={protocol} />
     <div className="analyticsToolbar">
       <div className="viewTabs" role="tablist" aria-label="View">
         <button type="button" role="tab" aria-selected={view === 'privacy'} disabled={!traced} onClick={() => setTab('privacy')}>Privacy{!traced && <em>Soon</em>}</button>

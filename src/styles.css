@@ -1341,6 +1341,18 @@ label.privRow { cursor: pointer; }
 .viewTabs button[aria-selected=true] { background: rgba(255, 255, 255, .085); color: var(--text-primary); }
 .viewTabs em { color: var(--accent-muted); font: normal 10px var(--font-mono); text-transform: uppercase; }
 
+/* Under the pool tabs: one ring for how often banks and exchanges push back on the pool's money. */
+.problemScore { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 10px 14px; }
+.problemScore > svg { width: 52px; height: 52px; flex: none; }
+.problemScore circle { fill: none; stroke-width: 5; }
+.problemScore .track { stroke: rgba(255, 255, 255, .07); }
+.problemScore.low .value { stroke: var(--positive); }
+.problemScore.mid .value { stroke: var(--accent-muted); }
+.problemScore.high .value { stroke: var(--negative); }
+.problemScore text { fill: var(--text-primary); font: 500 16px var(--font-mono); text-anchor: middle; dominant-baseline: central; }
+.problemScore h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; }
+.problemScore .ghost { height: var(--control-sm); font-size: 12px; }
+
 /* A "?" beside a figure: what it means, on hover or tap. */
 .hint { position: relative; width: 16px; height: 16px; display: inline-grid; place-items: center; margin-left: 6px; padding: 0; border: 0; background: transparent; color: var(--text-tertiary); vertical-align: -3px; cursor: help; }
 .hint svg { width: 13px; height: 13px; }
