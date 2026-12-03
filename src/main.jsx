@@ -36,7 +36,7 @@ import { MeasuredSummary, PendingPayments, PrivateHint, PrivateOptions, SendSett
 const SOLANA_POOL_IDS = listProtocols({ chain: 'solana' }).map(({ id }) => id)
 // Pools on /analytics: every one but Curvy, which the page no longer shows, some under shorter names.
 const ANALYTICS_IDS = Object.keys(PROTOCOLS).filter((id) => id !== 'curvy')
-const ANALYTICS_NAMES = { nearci: 'NEAR CI', umbrav2: 'Nimbus' }
+const ANALYTICS_NAMES = { nearci: 'NEAR CI' }
 const analyticsLabel = (id) => ANALYTICS_NAMES[id] ?? poolLabel(id)
 const BRIDGE_PROTOCOL_ID = listProtocols({ capability: 'bridge' })[0]?.id || null
 const SINGLE_RECIPIENT_IDS = listProtocols().filter(({ recipients }) => !recipients.multi).map(({ id }) => id)
@@ -49,7 +49,7 @@ const CONFIDENTIAL_SHIELDED_IDS = [...SHIELDED_POOL_IDS, ...CONFIDENTIAL_POOLS.f
 const CONFIDENTIAL_FROM_SHIELDED_IDS = CONFIDENTIAL_SHIELDED_IDS.filter((id) => PROTOCOLS[id].send.fromShielded)
 // Shield only offers the payment-link pools and Umbra v2, which deposits into the
 // wallet's own private balance but has no payment links.
-const SHIELD_POOLS = [...POOLS, { id: 'umbrav2', name: 'Umbra v2' }]
+const SHIELD_POOLS = [...POOLS, { id: 'umbrav2', name: 'Nimbus' }]
 const sourceName = (source) => source === 'links' ? 'Payment links' : PROTOCOLS[source]?.name || source
 // A pool as people know it ("Privacy Cash", "Cloak"), not its manifest id.
 const poolLabel = (id) => POOLS.find((pool) => pool.id === id)?.name ?? PROTOCOLS[id]?.name ?? id
@@ -306,7 +306,7 @@ function normalizeEstimate(item, strategy, inputAsset, outputAsset, bridge, dela
   return {
     ...item,
     protocol,
-    protocolName: item?.protocolName || item?.providerName || PROTOCOLS[protocol]?.name || item?.provider || item?.protocol || 'Unknown pool',
+    protocolName: PROTOCOLS[protocol]?.name || item?.protocolName || item?.providerName || item?.provider || item?.protocol || 'Unknown pool',
     available: item?.available !== false && item?.eligible !== false && !capabilityBlocked && !routeBlocked && !deadlineBlocked && !shieldBlocked && !depositBlocked,
     unavailableReason: capabilityBlocked
       ? 'Multiple-recipient withdrawal is not currently supported by this provider.'

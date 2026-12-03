@@ -96,7 +96,7 @@ async function plannedRead(sdk, session, before, counting) {
 
 function loadSdk() {
   loading ??= (async () => {
-    if (!window.crossOriginIsolated) throw new Error('Umbra v2 needs the page reloaded before it can send. Reload DarkSol and try again.')
+    if (!window.crossOriginIsolated) throw new Error('Nimbus needs the page reloaded before it can send. Reload DarkSol and try again.')
     const nimbus = await import('@umbra-privacy/nimbus-solana-web')
     const gateway = new URL('/api/umbra-gateway', window.location.origin).toString()
     // No `proving` and no worker starter of our own: the SDK (0.5.0) then proves
@@ -136,7 +136,7 @@ async function restartNoteStore(nimbus, sdk, session, signer) {
     request.onerror = () => reject(request.error)
   })
   const reopened = await nimbus.openNimbusSession(sdk, { connectedWallet: signer })
-  if (reopened.kind === 'declined') throw new Error('The Umbra v2 unlock message was declined.')
+  if (reopened.kind === 'declined') throw new Error('The Nimbus unlock message was declined.')
   return reopened.session
 }
 
@@ -147,7 +147,7 @@ async function waitFor(what, check) {
     if (await check().catch(() => false)) return
     await new Promise((resolve) => setTimeout(resolve, POLL_MS))
   }
-  throw new Error(`Umbra v2 did not see the ${what} within three minutes`)
+  throw new Error(`Nimbus did not see the ${what} within three minutes`)
 }
 
 const landed = (outcome) => outcome?.kind === 'submitted' && outcome.submission.submission.kind === 'landed'
@@ -178,24 +178,24 @@ function unlocked(address) {
 // the unlock message only when this tab has not kept its secret.
 async function openSession(provider, progress = createProgress(() => {}, []), timings = NO_TIMINGS) {
   const standard = provider?.walletStandard
-  if (!standard?.wallet) throw new Error('Umbra v2 needs a wallet-standard account. Reconnect the wallet and try again.')
-  progress.step('open', 'Preparing Umbra v2…', { part: 0.6 })
+  if (!standard?.wallet) throw new Error('Nimbus needs a wallet-standard account. Reconnect the wallet and try again.')
+  progress.step('open', 'Preparing Nimbus…', { part: 0.6 })
   timings.enter('sdk load')
   const { nimbus, sdk } = await loadSdk()
   timings.enter('other')
   // The page is already connected, so this asks the wallet for nothing.
   const connection = await nimbus.openWalletConnection(sdk, { wallet: standard.wallet })
-  if (connection.kind !== 'connected') throw new Error('The wallet did not connect to Umbra v2.')
+  if (connection.kind !== 'connected') throw new Error('The wallet did not connect to Nimbus.')
   const { signer, transactionVersion } = connection.connected
   if (signer.account.address !== standard.account.address) throw new Error('Switch the wallet back to the connected account and try again.')
   const wasUnlocked = unlocked(signer.account.address)
-  if (wasUnlocked) progress.step('open', 'Opening your Umbra v2 balance…')
-  else progress.step('unlock', 'Approve the Umbra v2 unlock message…')
+  if (wasUnlocked) progress.step('open', 'Opening your Nimbus balance…')
+  else progress.step('unlock', 'Approve the Nimbus unlock message…')
   const [before, counting] = [await storeNames(), poolNoteCount(sdk)]
   // The unlock message when this tab has not kept its secret, and the session's first reads.
   timings.enter('sign-in')
   const opened = await nimbus.openNimbusSession(sdk, { connectedWallet: signer }).finally(() => timings.enter('other'))
-  if (opened.kind === 'declined') throw new Error('The Umbra v2 unlock message was declined.')
+  if (opened.kind === 'declined') throw new Error('The Nimbus unlock message was declined.')
   const reading = await plannedRead(sdk, opened.session, before, counting)
   return { nimbus, sdk, signer, transactionVersion, session: opened.session, wasUnlocked, reading }
 }
@@ -213,7 +213,7 @@ async function syncNotes(nimbus, session, { signal, progress, reading } = {}) {
   const report = (page) => {
     if (!progress) return
     if (page >= LONG_READ_PAGES && !long) long = true
-    if (!long) return progress.step('read', 'Reading your Umbra v2 balance…')
+    if (!long) return progress.step('read', 'Reading your Nimbus balance…')
     const pages = Math.max(reading?.pages ?? page, page)
     const { text, note } = readLines({ known: Boolean(reading?.known), page, pages })
     progress.step('read', text, { part: page / pages, seconds: STEP_SECONDS.page, note })
@@ -224,7 +224,7 @@ async function syncNotes(nimbus, session, { signal, progress, reading } = {}) {
     const result = await nimbus.syncNoteStore(session, {}, { signal, onProgress: ({ round }) => report(round * PAGES_PER_ROUND + 1) })
     if (result?.kind === 'ingested' && result.caughtUp && reading && Number.isSafeInteger(reading.nextLeaf)) saveReadMark(session.walletAddress, reading.nextLeaf)
     if (result?.kind !== 'unavailable') return result
-    if (attempt === 3) throw new Error(`Umbra v2 could not finish reading your notes (${result.step})`)
+    if (attempt === 3) throw new Error(`Nimbus could not finish reading your notes (${result.step})`)
   }
 }
 
@@ -313,7 +313,7 @@ async function withdrawTo(nimbus, session, { asset, mint, amount, recipient, pro
 
 // Pays the recipient from the wallet's private balance, with no deposit.
 export async function sendFromBalance({ nimbus, session, asset, mint, payout, recipient, onStatus = () => {}, progress = createProgress(onStatus, []), reading, timings = NO_TIMINGS }) {
-  if (session.registration.kind === 'unregistered') throw new Error('This wallet has no Umbra v2 private balance yet')
+  if (session.registration.kind === 'unregistered') throw new Error('This wallet has no Nimbus private balance yet')
   timings.leg('withdrawal'); timings.enter('other')
   // Built before the sync, so only the balance's read stands between the sync and the withdrawal.
   const context = await nimbus.createWithdrawalContext(session)
@@ -321,7 +321,7 @@ export async function sendFromBalance({ nimbus, session, asset, mint, payout, re
   const synced = caughtUp(await syncNotes(nimbus, session, { progress, reading }))
   timings.enter('other')
   const { available } = await mintBalance(nimbus, session, mint)
-  if (available < payout) throw new Error(`Your Umbra v2 private balance can pay ${unitsText(available, asset)}, less than ${unitsText(payout, asset)}`)
+  if (available < payout) throw new Error(`Your Nimbus private balance can pay ${unitsText(available, asset)}, less than ${unitsText(payout, asset)}`)
   progress.step('payoutProve', 'Sending from your private balance…', { part: 0.1 })
   return withdrawTo(nimbus, session, { asset, mint, amount: payout, recipient, progress, timings, synced, context }, createReceipt({ provider: 'umbrav2', asset }))
 }
@@ -337,10 +337,10 @@ function depositProgress(progress, timings = NO_TIMINGS) {
   const done = new Set()
   return ({ stage }) => {
     done.add(stage)
-    if (stage === 'synced') { timings.enter('other'); progress.step('prepare', 'Preparing the Umbra v2 deposit…') }
-    else if (stage === 'prepared') { timings.enter('proof'); progress.step('prove', 'Proving the Umbra v2 deposit, up to a minute…') }
-    else if ((stage === 'endorsed' || stage === 'proved') && done.has('endorsed') && done.has('proved')) { timings.enter('wallet approval'); progress.step('approve', 'Approve the Umbra v2 deposit in your wallet…') }
-    else if (stage === 'funding-signed' || stage === 'signed') { timings.enter('relay request'); progress.step('deposit', 'Sending the Umbra v2 deposit…') }
+    if (stage === 'synced') { timings.enter('other'); progress.step('prepare', 'Preparing the Nimbus deposit…') }
+    else if (stage === 'prepared') { timings.enter('proof'); progress.step('prove', 'Proving the Nimbus deposit, up to a minute…') }
+    else if ((stage === 'endorsed' || stage === 'proved') && done.has('endorsed') && done.has('proved')) { timings.enter('wallet approval'); progress.step('approve', 'Approve the Nimbus deposit in your wallet…') }
+    else if (stage === 'funding-signed' || stage === 'signed') { timings.enter('relay request'); progress.step('deposit', 'Sending the Nimbus deposit…') }
     else if (stage === 'sent') timings.enter('settlement wait')
   }
 }
@@ -352,7 +352,7 @@ async function depositToSelf(opened, state, { asset, mint, amount, progress, rec
   const { nimbus, sdk, signer, transactionVersion } = opened
   if (state.session.registration.kind === 'unregistered') {
     timings.enter('registration')
-    progress.step('register', 'Approve the one-time Umbra v2 registration…', { part: 0.4 })
+    progress.step('register', 'Approve the one-time Nimbus registration…', { part: 0.4 })
     const register = async () => nimbus.register(await nimbus.createRegistrationContext(state.session), {}, { transactionVersion, priorityFeeLamports: PRIORITY_FEE_LAMPORTS })
     let registration = await register()
     // A registration that stopped after preparing (a failed request, a rejected
@@ -363,9 +363,9 @@ async function depositToSelf(opened, state, { asset, mint, amount, progress, rec
       state.session = await restartNoteStore(nimbus, sdk, state.session, signer)
       registration = await register()
     }
-    if (registration.kind !== 'complete' && !landed(registration)) throw new Error(`Umbra v2 registration did not land (${outcomeName(registration)}${registration.refusal?.kind ? `: ${registration.refusal.kind}` : ''})`)
+    if (registration.kind !== 'complete' && !landed(registration)) throw new Error(`Nimbus registration did not land (${outcomeName(registration)}${registration.refusal?.kind ? `: ${registration.refusal.kind}` : ''})`)
     // A deposit is refused until the context API has indexed the registration.
-    progress.step('register', 'Waiting for Umbra v2 to confirm the registration…')
+    progress.step('register', 'Waiting for Nimbus to confirm the registration…')
     await waitFor('registration', async () => (await nimbus.readRegistration(state.session)).kind === 'registered')
   }
   // The deposit reads the pool before it starts. Read it here instead, so a first
@@ -382,7 +382,7 @@ async function depositToSelf(opened, state, { asset, mint, amount, progress, rec
   const deposited = await nimbus.deposit(context,
     { mint, amount, recipient: state.session.walletAddress },
     { transactionVersion, priorityFeeLamports: PRIORITY_FEE_LAMPORTS, onProgress, ...(synced ? { sync: false } : {}) })
-  if (!landed(deposited)) throw new Error(`The Umbra v2 deposit did not land (${outcomeName(deposited)})`)
+  if (!landed(deposited)) throw new Error(`The Nimbus deposit did not land (${outcomeName(deposited)})`)
   return createReceipt({ provider: 'umbrav2', asset, ...receipt, depositSignature: bs58.encode(deposited.submission.submission.signature) })
 }
 
@@ -428,8 +428,8 @@ function planFor(provider, { deposit, payout, swap = false }, opened) {
 // less when part stays shielded, nothing when shielding only.
 async function send({ provider, asset, totalBaseUnits, recipient, recipients, source = 'wallet', onStatus, timings = NO_TIMINGS }) {
   const mint = MINTS[String(asset).toUpperCase()]
-  if (!mint) throw new Error(`Umbra v2 does not support ${asset}`)
-  if (recipients?.length > 1) throw new Error('Umbra v2 sends to one recipient')
+  if (!mint) throw new Error(`Nimbus does not support ${asset}`)
+  if (recipients?.length > 1) throw new Error('Nimbus sends to one recipient')
   const amount = BigInt(totalBaseUnits)
   // A recipient marked `net` gets exactly its baseUnits: the withdrawal adds the
   // protocol fee (each fee is the ceiling of its rate), which a suggested
@@ -460,7 +460,7 @@ async function send({ provider, asset, totalBaseUnits, recipient, recipients, so
       // Never more than this send, even when an earlier balance sits beside it.
       return await withdrawTo(nimbus, state.session, { asset, mint, amount: available < payout ? available : payout, recipient, progress, timings, synced, context }, receipt)
     } catch (error) {
-      return throwWithReceipt(receipt, 'The deposit landed, but the private send failed. The funds stay in your Umbra v2 private balance: pay from it with Use shielded funds', error)
+      return throwWithReceipt(receipt, 'The deposit landed, but the private send failed. The funds stay in your Nimbus private balance: pay from it with Use shielded funds', error)
     }
   } finally {
     nimbus.closeNimbusSession(state.session)
@@ -487,7 +487,7 @@ const rpcConnection = () => new Connection(import.meta.env.VITE_SOLANA_RPC_URL |
 // short is finished by the next Umbra v2 swap here.
 async function swap({ provider, inputAsset, outputAsset, totalBaseUnits, recipient, recipients, source = 'wallet', onStatus }) {
   const route = swapEligibility('umbrav2', inputAsset, outputAsset)
-  if (!route.available || route.kind !== 'swap') throw new Error(route.reason || `Umbra v2 cannot swap ${inputAsset} to ${outputAsset}`)
+  if (!route.available || route.kind !== 'swap') throw new Error(route.reason || `Nimbus cannot swap ${inputAsset} to ${outputAsset}`)
   const fromShielded = source === 'shielded'
   const deposited = BigInt(totalBaseUnits)
   const units = recipients ? recipients.reduce((sum, item) => sum + BigInt(item.baseUnits), 0n) : deposited
@@ -519,10 +519,10 @@ async function swap({ provider, inputAsset, outputAsset, totalBaseUnits, recipie
   let stage = 'wallet'
   try {
     if (fromShielded) {
-      if (state.session.registration.kind === 'unregistered') throw new Error('This wallet has no Umbra v2 private balance yet')
+      if (state.session.registration.kind === 'unregistered') throw new Error('This wallet has no Nimbus private balance yet')
       await syncNotes(nimbus, state.session, { progress, reading: opened.reading })
       const { available } = await mintBalance(nimbus, state.session, mint)
-      if (available < units) throw new Error(`Your Umbra v2 private balance can pay ${unitsText(available, inputAsset)}, less than ${unitsText(units, inputAsset)}`)
+      if (available < units) throw new Error(`Your Nimbus private balance can pay ${unitsText(available, inputAsset)}, less than ${unitsText(units, inputAsset)}`)
     } else {
       receipt = await depositToSelf(opened, state, { asset: inputAsset, mint, amount: deposited, progress, receipt: { inputAsset, outputAsset } })
       stage = 'shielded'
@@ -543,8 +543,8 @@ async function swap({ provider, inputAsset, outputAsset, totalBaseUnits, recipie
     return receipt
   } catch (error) {
     if (stage === 'wallet') throw error
-    const where = stage === 'shielded' ? `the ${inputAsset} is in your Umbra v2 private balance`
-      : 'what reached it waits in a one-time swap wallet whose key is saved in this browser, and your next Umbra v2 swap here pays it to the recipient'
+    const where = stage === 'shielded' ? `the ${inputAsset} is in your Nimbus private balance`
+      : 'what reached it waits in a one-time swap wallet whose key is saved in this browser, and your next Nimbus swap here pays it to the recipient'
     const reason = error instanceof Error ? error.message : String(error)
     throw Object.assign(new Error(`${fromShielded ? 'The swap stopped' : 'Deposit succeeded, but the swap stopped'}: ${reason}. Nothing is lost: ${where}.`),
       receipt.depositSignature ? { receipt } : {})
@@ -626,6 +626,6 @@ export async function execute({ kind, ...options }) {
       return await withTimings('umbrav2', { downloads: provingKeyDownload }, (timings) => exclusive(() => { timings.enter('other'); return send({ ...options, timings }) }))
     }
     if (kind === 'swap') return await exclusive(() => swap(options))
-    throw new Error(`Umbra v2 has no browser ${kind} flow`)
+    throw new Error(`Nimbus has no browser ${kind} flow`)
   } finally { payments -= 1 }
 }

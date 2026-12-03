@@ -2,7 +2,7 @@ import { ENDPOINTS, EXPLORERS, PROGRAMS, UMBRAV2 } from '../addresses.js'
 
 export default Object.freeze({
   id: 'umbrav2',
-  name: 'Umbra v2',
+  name: 'Nimbus',
   aliases: Object.freeze(['umbrav2', 'nimbus']),
   status: 'live',
   chain: 'solana',
@@ -84,11 +84,11 @@ export default Object.freeze({
     // Jupiter Ultra charged 0.02% on SOL-stable fills in dry orders of 2026-11-05;
     // the figure Privacy Cash's swaps measured through Ultra is kept as the bound.
     routingFee: 0.0004,
-    note: 'Umbra v2 swaps SOL to USDC or USDT in a one-time wallet through Jupiter, after a private withdrawal.',
+    note: 'Nimbus swaps SOL to USDC or USDT in a one-time wallet through Jupiter, after a private withdrawal.',
   }),
   bridge: Object.freeze({
     execution: 'unsupported',
-    note: 'Umbra v2 is Solana-only and exposes no bridge.',
+    note: 'Nimbus is Solana-only and exposes no bridge.',
   }),
 
   // Measured on mainnet, 2026-10-23. A deposit shows the funding wallet, the

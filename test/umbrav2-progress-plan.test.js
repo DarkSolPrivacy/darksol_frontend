@@ -55,10 +55,10 @@ test('a step outside the plan reports its text alone, and replanning never needs
 
 test('the read lines say how long is left, and that it happens once', () => {
   const first = readLines({ known: false, page: 1, pages: 11 })
-  assert.match(first.text, /^Setting up Umbra v2 on this device… \(page 1 of 11\)$/)
+  assert.match(first.text, /^Setting up Nimbus on this device… \(page 1 of 11\)$/)
   assert.match(first.note, /only once: about \d+ min left/)
   assert.match(readLines({ known: false, page: 11, pages: 11 }).note, /about 1 min left/)
   // More pages than planned: the count grows, never "page 13 of 11".
   assert.match(readLines({ known: false, page: 13, pages: 11 }).text, /page 13 of 13/)
-  assert.match(readLines({ known: true, page: 2, pages: 4 }).text, /^Catching up on Umbra v2…/)
+  assert.match(readLines({ known: true, page: 2, pages: 4 }).text, /^Catching up on Nimbus…/)
 })

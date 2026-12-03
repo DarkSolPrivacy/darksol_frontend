@@ -123,7 +123,7 @@ test('Umbra v2 refuses a payment its spendable balance does not cover, and count
   // A note still settling cannot be spent yet.
   const rows = [{ mint: MINTS.USDC, state: 'available', total: 1_000_000n }, { mint: MINTS.USDC, state: 'pending', total: 9_000_000n }]
   await assert.rejects(sendFromBalance({ nimbus: fakeNimbus({ rows }), session: registered, asset: 'USDC', mint: MINTS.USDC, payout: 2_000_000n, recipient: 'R' }), /can pay 1 USDC, less than 2 USDC/)
-  await assert.rejects(sendFromBalance({ nimbus: fakeNimbus({ rows }), session: { registration: { kind: 'unregistered' } }, asset: 'USDC', mint: MINTS.USDC, payout: 1n, recipient: 'R' }), /no Umbra v2 private balance/)
+  await assert.rejects(sendFromBalance({ nimbus: fakeNimbus({ rows }), session: { registration: { kind: 'unregistered' } }, asset: 'USDC', mint: MINTS.USDC, payout: 1n, recipient: 'R' }), /no Nimbus private balance/)
   await assert.rejects(sendFromBalance({ nimbus: fakeNimbus({ rows, outcome: 'refused' }), session: registered, asset: 'USDC', mint: MINTS.USDC, payout: 1n, recipient: 'R' }), /did not take the withdrawal \(busy\)/)
   // The relayer took it and it still lands: the page must not offer to pay again.
   const pending = await sendFromBalance({ nimbus: fakeNimbus({ rows, settlement: { kind: 'pending', state: 'submitted' } }), session: registered, asset: 'USDC', mint: MINTS.USDC, payout: 1n, recipient: 'R' })
