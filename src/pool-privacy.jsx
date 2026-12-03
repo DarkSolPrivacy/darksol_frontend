@@ -30,14 +30,25 @@ function usePoolPrivacy(protocol, range) {
   return stats
 }
 
-export default function PoolPrivacy({ protocol, range }) {
+// The top of a privacy view: `aside` (the bank & exchange ring) on the left, when
+// it has data, beside the headline tiles.
+function PrivacyTop({ aside, title, note, tiles }) {
+  return <div className="privacyTop">
+    {aside}
+    <div className="privacyGives">
+      <div className="sectionTitle"><h2>{title}</h2><span>{note}</span></div>
+      <section className="activityMetrics privacyMetrics">{tiles.map(({ label, value, note: small, hint }) => <div className="metric" key={label}><p>{label}<Hint text={hint} /></p><strong>{value}</strong><small>{small}</small></div>)}</section>
+    </div>
+  </div>
+}
+
+export default function PoolPrivacy({ protocol, range, aside }) {
   const stats = usePoolPrivacy(protocol, range)
   if (!stats) return null
   const rules = ruleRows(stats)
   const outside = outsideSummary(stats.outside24h)
   return <section className="poolPrivacy" aria-label="Pool privacy">
-    <div className="sectionTitle"><h2>What gives withdrawals away</h2><span>{RANGE_TEXT[range]} · {stats.withdrawals.toLocaleString('en-US')} withdrawals</span></div>
-    <section className="activityMetrics privacyMetrics">{privacyTiles(stats).map(({ label, value, note, hint }) => <div className="metric" key={label}><p>{label}<Hint text={hint} /></p><strong>{value}</strong><small>{note}</small></div>)}</section>
+    <PrivacyTop aside={aside} title="What gives withdrawals away" note={`${RANGE_TEXT[range]} · ${stats.withdrawals.toLocaleString('en-US')} withdrawals`} tiles={privacyTiles(stats)} />
     <div className="analyticsRow">
       <section className="panel privacyRules">
         <div className="panelHead"><div><h2>Why one wallet stood out</h2><p>The rule that pointed to one wallet</p></div><a className="ghost" href="/trace">Trace one <ArrowUpRight /></a></div>
@@ -68,7 +79,7 @@ const pct = (part, whole) => whole ? `${Math.round(100 * part / whole)}%` : '—
  * docs/NEAR_CI.md): what the linker pairs over the CI Treasury's public flows,
  * and how often a typical DarkSol send would be traced. GET /api/near-ci/stats.
  */
-export function NearCiPrivacy() {
+export function NearCiPrivacy({ aside }) {
   const [stats, setStats] = useState(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -88,8 +99,7 @@ export function NearCiPrivacy() {
     { label: 'User entries', value: stats.entries.toLocaleString('en-US'), note: `$${Math.round(stats.volumeUsd / 1e6).toLocaleString('en-US')}M in ${days} days`, hint: 'Deposits into the CI Treasury by accounts other than market makers.' },
   ]
   return <section className="poolPrivacy" aria-label="NEAR Confidential Intents privacy">
-    <div className="sectionTitle"><h2>What gives NEAR Confidential Intents swaps away</h2><span>last {days} days · {stats.considered.toLocaleString('en-US')} exits</span></div>
-    <section className="activityMetrics privacyMetrics">{tiles.map(({ label, value, note, hint }) => <div className="metric" key={label}><p>{label}<Hint text={hint} /></p><strong>{value}</strong><small>{note}</small></div>)}</section>
+    <PrivacyTop aside={aside} title="What gives NEAR Confidential Intents swaps away" note={`last ${days} days · ${stats.considered.toLocaleString('en-US')} exits`} tiles={tiles} />
     <div className="analyticsRow">
       <section className="panel privacyRules">
         <div className="panelHead"><div><h2>Why one entry stood out</h2><p>The clue that paired an exit with its entry</p></div></div>

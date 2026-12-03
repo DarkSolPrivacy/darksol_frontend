@@ -1834,12 +1834,12 @@ function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLau
   const hourBuckets = activity.timeDistribution || []
   const peakCount = Math.max(0, ...amountBuckets.map((bucket) => bucket.count))
   const utcHour = new Date().getUTCHours()
+  const problems = <ProblemScore protocol={protocol} name={poolLabel(protocol)} />
 
   return <div className="protocolPage">
     <header className="analyticsHeader"><div><h1>Pool privacy</h1><p>How often withdrawals pointed to one wallet in the last 30 days. Most of it comes down to how people use a pool.</p></div><div className="analyticsActions"><a className="ghost launchApp" href="/" onClick={onLaunchApp}>Send privately <ArrowUpRight /></a></div></header>
     <LiquidityUniverse />
     <div className="analyticsProtocolTabs" aria-label="Analytics project">{sortByTvl(Object.keys(PROTOCOLS), poolSizes.pools).map((id) => <button type="button" className={protocol === id ? 'on' : ''} onClick={() => { if (id !== protocol) track('protocol_selected', { protocol: id, where: 'analytics' }); onSelectProtocol(id) }} key={id}><ProtocolLogo protocol={id} name={poolLabel(id)} /><span>{poolLabel(id)}</span></button>)}</div>
-    <ProblemScore protocol={protocol} />
     <div className="analyticsToolbar">
       <div className="viewTabs" role="tablist" aria-label="View">
         <button type="button" role="tab" aria-selected={view === 'privacy'} disabled={!traced} onClick={() => setTab('privacy')}>Privacy{!traced && <em>Soon</em>}</button>
@@ -1850,7 +1850,7 @@ function ProtocolDashboard({ protocol, selectedEstimate, onSelectProtocol, onLau
     {error && <section className="notice error"><CircleAlert /><b className="indexState error">Error</b><span>{error}</span></section>}
     <EstimateAnalytics estimate={selectedEstimate} />
 
-    {view === 'privacy' ? (ci ? <NearCiPrivacy /> : <PoolPrivacy protocol={protocol} range={range} />) : <>
+    {view === 'privacy' ? (ci ? <NearCiPrivacy aside={problems} /> : <PoolPrivacy protocol={protocol} range={range} aside={problems} />) : <>
     <div className="sectionTitle"><h2>{ci ? <>Treasury balances <small>SOL, USDC and USDT on every chain</small></> : 'Current balances'}</h2><strong>{money(state.totalUsd)} TVL</strong></div>
     <section className="poolGrid">{ASSETS.map((asset) => <Metric key={asset} label={`${asset} balance`} value={`${compact(state.balances?.[asset], asset === 'SOL' ? 4 : 2)} ${asset}`} note={money(state.usd?.[asset])} />)}</section>
 

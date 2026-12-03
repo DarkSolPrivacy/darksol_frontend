@@ -1341,17 +1341,50 @@ label.privRow { cursor: pointer; }
 .viewTabs button[aria-selected=true] { background: rgba(255, 255, 255, .085); color: var(--text-primary); }
 .viewTabs em { color: var(--accent-muted); font: normal 10px var(--font-mono); text-transform: uppercase; }
 
-/* Under the pool tabs: one ring for how often banks and exchanges push back on the pool's money. */
-.problemScore { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 10px 14px; }
-.problemScore > svg { width: 52px; height: 52px; flex: none; }
-.problemScore circle { fill: none; stroke-width: 5; }
-.problemScore .track { stroke: rgba(255, 255, 255, .07); }
-.problemScore.low .value { stroke: var(--positive); }
-.problemScore.mid .value { stroke: var(--accent-muted); }
-.problemScore.high .value { stroke: var(--negative); }
-.problemScore text { fill: var(--text-primary); font: 500 16px var(--font-mono); text-anchor: middle; dominant-baseline: central; }
-.problemScore h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; }
+/* Privacy view, top: the bank & exchange ring (when it has data) beside the headline tiles. */
+.privacyTop { display: grid; gap: 16px; margin: 28px 0 16px; }
+.problemScore, .privacyGives { display: flex; flex-direction: column; min-width: 0; }
+.privacyTop .sectionTitle { min-height: var(--control-sm); align-items: center; margin: 0 0 12px; }
+.privacyTop .activityMetrics { flex: 1; margin-bottom: 0; }
 .problemScore .ghost { height: var(--control-sm); font-size: 12px; }
+@media (min-width: 1051px) {
+  .privacyTop:has(> .problemScore) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .privacyTop:has(> .problemScore) .activityMetrics { grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; }
+  .privacyTop:has(> .problemScore) .metric:nth-child(odd) { border-left: 0; }
+  .privacyTop:has(> .problemScore) .metric:nth-child(n + 3) { border-top: 1px solid var(--border-subtle); }
+}
+
+/* The ring: platforms stay grey and light up under the pointer; the pool's logo
+   glows with no problems found, gathers dust as reports pile up, greys before anyone looked. */
+.problemRing { flex: 1; display: grid; place-items: center; padding: 20px; }
+.problemFigure { position: relative; width: min(240px, 100%); aspect-ratio: 1; }
+.problemFigure > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.slice { outline: none; cursor: default; }
+.slice .sector { fill: rgba(255, 255, 255, .02); stroke: rgba(255, 255, 255, .06); transition: fill .15s, stroke .15s; }
+.slice .mark, .slice text { fill: #3A3A3A; transition: fill .15s; }
+.slice text { font: 500 12px var(--font-ui); text-anchor: middle; dominant-baseline: central; }
+.slice.on .sector { fill: rgba(255, 255, 255, .06); stroke: var(--border-strong); }
+.slice.on.bad .sector { fill: var(--negative-tint); stroke: var(--negative-line); }
+.slice.on.good .sector { fill: color-mix(in srgb, var(--positive) 7%, transparent); stroke: color-mix(in srgb, var(--positive) 32%, transparent); }
+.slice.on .mark, .slice.on text { fill: var(--text-primary); }
+.ringCenter { position: absolute; left: 50%; top: 50%; width: 56%; aspect-ratio: 1; display: grid; place-items: center; transform: translate(-50%, -50%); text-align: center; }
+.poolMark { position: relative; width: 58px; height: 58px; }
+.poolMark img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 12px; }
+.poolMark em { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 12px; background: var(--bg-elevated); color: var(--text-secondary); font: 500 24px var(--font-ui); font-style: normal; }
+.ringCenter.none .poolMark { filter: grayscale(1) brightness(.6); opacity: .45; }
+.ringCenter.good .poolMark { filter: drop-shadow(0 0 12px color-mix(in srgb, var(--positive) 45%, transparent)); }
+.ringCenter.bad img { filter: grayscale(.75) sepia(.3) brightness(.7) contrast(.9); }
+.poolMark .dust {
+  position: absolute; inset: 0; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='58' height='58'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .66 0 0 0 0 .6 0 0 0 0 .5 0 0 0 2.4 -1.15'/%3E%3C/filter%3E%3Crect width='58' height='58' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask-size: contain; mask-repeat: no-repeat; mask-position: center;
+  -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center;
+}
+.ringNote { display: grid; gap: 2px; margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.35; }
+.ringNote b { color: var(--text-primary); font-size: 13px; font-weight: 500; }
+.ringNote strong { color: var(--negative); font: 500 13px var(--font-mono); }
+.ringNote .fine { color: var(--positive); }
+.ringNote small { color: var(--text-tertiary); font-size: 11px; }
 
 /* A "?" beside a figure: what it means, on hover or tap. */
 .hint { position: relative; width: 16px; height: 16px; display: inline-grid; place-items: center; margin-left: 6px; padding: 0; border: 0; background: transparent; color: var(--text-tertiary); vertical-align: -3px; cursor: help; }
