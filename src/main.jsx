@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ArrowLeftRight, ArrowRight, ArrowUpRight, BadgePercent, BookOpen, Check, ChevronDown, CircleAlert, Clock3, Copy, Database, ExternalLink, Home, Link2, LogOut, Menu, Plus, ScanSearch, Shield, ShieldCheck, ShieldX, SlidersHorizontal, Wallet, X } from 'lucide-react'
@@ -1546,10 +1546,14 @@ function LiquidityFlow({ selectedTvl, totalTvl, inflowEvents, outflowEvents }) {
   const canvasRef = useRef(null)
   // The figures refresh every 30 seconds. Reading them through a ref retargets
   // the running drawing instead of tearing it down and starting again.
-  const figures = useRef({ selectedTvl, totalTvl, inflowEvents, outflowEvents })
-  figures.current = { selectedTvl, totalTvl, inflowEvents, outflowEvents }
+  const figures = useRef(null)
+  const redraw = useRef(null)
+  useLayoutEffect(() => {
+    figures.current = { selectedTvl, totalTvl, inflowEvents, outflowEvents }
+    redraw.current?.()
+  }, [selectedTvl, totalTvl, inflowEvents, outflowEvents])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current
     const context = canvas.getContext('2d')
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1564,8 +1568,10 @@ function LiquidityFlow({ selectedTvl, totalTvl, inflowEvents, outflowEvents }) {
     })
     const pointAlpha = Array.from({ length: 340 }, () => .1 + random() * .24)
     const particles = []
-    let width = 1; let height = 1; let radius = null; let visible = true; let frame = 0; let timer = 0
-    let last = performance.now(); let nextIn = last + 500; let nextOut = last + 1300
+    let width, height
+    let visible = true; let frame = 0
+    const start = performance.now()
+    let nextIn = start + 500; let nextOut = start + 1300
 
     const bezier = (c, t) => {
       const u = 1 - t
@@ -1593,21 +1599,13 @@ function LiquidityFlow({ selectedTvl, totalTvl, inflowEvents, outflowEvents }) {
       context.strokeStyle = gradient
       context.beginPath(); context.moveTo(c[0], c[1]); context.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]); context.stroke()
     }
-    const maxRadius = () => Math.min(height * .34, width * .2)
-    const targetRadius = () => {
-      const { selectedTvl: selected, totalTvl: total } = figures.current
-      const share = total > 0 ? Math.min(1, Math.max(0, selected / total)) : 0
-      // Area encodes TVL, so the radius follows the square root of the share.
-      return maxRadius() * (selected > 0 ? .16 + .84 * Math.sqrt(share) : .16)
-    }
-
     const draw = (now) => {
-      const delta = Math.min(.05, (now - last) / 1000)
-      last = now
-      const target = targetRadius()
-      radius = radius === null || reducedMotion ? target : radius + (target - radius) * Math.min(1, delta * 3)
-      if (Math.abs(target - radius) < .05) radius = target
-      const cx = width / 2; const cy = height / 2; const r = radius
+      const { selectedTvl: selected, totalTvl: total } = figures.current
+      const maxRadius = Math.min(height * .34, width * .2)
+      const share = total > 0 ? Math.min(1, Math.max(0, selected / total)) : 0
+      // Show the full outline while loading, then draw the measured share directly.
+      const r = selected === null ? maxRadius : maxRadius * (.16 + .84 * Math.sqrt(share))
+      const cx = width / 2; const cy = height / 2
       const inPaths = inflows.map((flow) => inflowPath(flow, cx, cy, r))
       const outPaths = outflows.map((flow) => outflowPath(flow, cx, cy, r))
       context.clearRect(0, 0, width, height)
@@ -1616,7 +1614,7 @@ function LiquidityFlow({ selectedTvl, totalTvl, inflowEvents, outflowEvents }) {
       context.lineWidth = .8
       outPaths.forEach((c) => line(c, '150,150,150', [[0, .17], [.5, .055], [1, 0]]))
       // The pool keeps a constant point density, so a smaller pool holds fewer points.
-      const count = Math.max(48, Math.round(pointAlpha.length * Math.min(1, (r / maxRadius()) ** 2)))
+      const count = Math.max(48, Math.round(pointAlpha.length * Math.min(1, (r / maxRadius) ** 2)))
       for (let index = 0; index < count; index += 1) {
         const distance = r * (.62 + .35 * Math.sqrt((index + .5) / count))
         const angle = index * 2.39996
@@ -1655,31 +1653,30 @@ function LiquidityFlow({ selectedTvl, totalTvl, inflowEvents, outflowEvents }) {
       }
     }
     const loop = (now) => {
-      if (visible && !document.hidden) { spawn(now); draw(now) } else last = now
+      if (visible && !document.hidden) { spawn(now); draw(now) }
       frame = requestAnimationFrame(loop)
     }
+    redraw.current = () => draw(performance.now())
     const resize = () => {
       const bounds = canvas.getBoundingClientRect()
       const ratio = Math.min(window.devicePixelRatio || 1, 2)
       width = Math.max(1, bounds.width); height = Math.max(1, bounds.height)
       canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio)
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
-      draw(performance.now())
+      redraw.current()
     }
+    resize()
     const resizeObserver = new ResizeObserver(resize)
     resizeObserver.observe(canvas)
     // Nothing is drawn while the hero is scrolled out of view.
     const intersection = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting })
     intersection.observe(canvas)
-    // Reduced motion keeps the diagram and drops the moving dots; a slow redraw
-    // still picks up each data refresh.
-    if (reducedMotion) timer = setInterval(() => draw(performance.now()), 1000)
-    else frame = requestAnimationFrame(loop)
-    return () => { cancelAnimationFrame(frame); clearInterval(timer); resizeObserver.disconnect(); intersection.disconnect() }
+    if (!reducedMotion) frame = requestAnimationFrame(loop)
+    return () => { redraw.current = null; cancelAnimationFrame(frame); resizeObserver.disconnect(); intersection.disconnect() }
     // Built once. Every figure the drawing reads comes from `figures`.
   }, [])
 
-  return <canvas ref={canvasRef} className="flowCanvas" role="img" aria-label={`${money(selectedTvl)} selected TVL, normalized against ${money(totalTvl)} across all protocols`} />
+  return <canvas ref={canvasRef} className="flowCanvas" role="img" aria-label={selectedTvl === null ? 'Loading pool TVL' : `${money(selectedTvl)} selected TVL, normalized against ${money(totalTvl)} across all protocols`} />
 }
 
 // Module scope, not component state. App swaps whole trees when the route
@@ -1743,6 +1740,9 @@ function LiquidityUniverse() {
   // beyond adding up the pools the visitor has selected.
   const summary = usePoolSummary()
   const [selectedPools, setSelectedPools] = useState(SOLANA_POOL_IDS)
+  const unavailable = summary.error && !summary.pools.length
+  const status = summary.loading ? 'Loading…' : unavailable ? 'Unavailable' : ''
+  const amountText = (value) => status || money(value)
 
   const included = summary.pools.filter((pool) => selectedPools.includes(pool.protocol))
   const totalTvl = summary.pools.reduce((sum, pool) => sum + (SOLANA_POOL_IDS.includes(pool.protocol) ? pool.tvl : 0), 0)
@@ -1750,12 +1750,12 @@ function LiquidityUniverse() {
   const inflow = included.reduce((sum, pool) => sum + pool.inflow, 0); const outflow = included.reduce((sum, pool) => sum + pool.outflow, 0)
   const inflowEvents = included.reduce((sum, pool) => sum + pool.inflowEvents, 0); const outflowEvents = included.reduce((sum, pool) => sum + pool.outflowEvents, 0)
   const togglePool = (id) => setSelectedPools((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
-  const poolButton = (id) => { const pool = summary.pools.find((item) => item.protocol === id); const active = selectedPools.includes(id); return <button type="button" className={active ? 'selected' : ''} aria-pressed={active} onClick={() => togglePool(id)} key={id}><ProtocolLogo protocol={id} name={analyticsLabel(id)} /><span>{analyticsLabel(id)}<small>{summary.loading ? 'Loading…' : money(pool?.tvl || 0)}</small></span><i /></button> }
+  const poolButton = (id) => { const pool = summary.pools.find((item) => item.protocol === id); const active = selectedPools.includes(id); return <button type="button" className={active ? 'selected' : ''} aria-pressed={active} onClick={() => togglePool(id)} key={id}><ProtocolLogo protocol={id} name={analyticsLabel(id)} /><span>{analyticsLabel(id)}<small>{amountText(pool?.tvl || 0)}</small></span><i /></button> }
   return <section className="liquidityUniverse" aria-label="Privacy pool liquidity and capital flow">
-    <div className="universeCopy"><h2>Live private liquidity</h2><p>Anyone can see money go into a privacy pool. What keeps a withdrawal private is how many others it could have come from.</p><div className="universeLegend"><span className="in"><i /> Inflow {money(inflow)}</span><span className="out"><i /> Withdrawals {money(outflow)}</span></div></div>
+    <div className="universeCopy"><h2>Live private liquidity</h2><p>Anyone can see money go into a privacy pool. What keeps a withdrawal private is how many others it could have come from.</p><div className="universeLegend"><span className="in"><i /> Inflow {amountText(inflow)}</span><span className="out"><i /> Withdrawals {amountText(outflow)}</span></div></div>
     <div className="liquidityVisual">
-      <LiquidityFlow selectedTvl={selectedTvl} totalTvl={totalTvl} inflowEvents={inflowEvents} outflowEvents={outflowEvents} />
-      <div className="tvlReadout"><span>TVL</span><strong>{summary.loading ? 'Loading…' : money(selectedTvl)}</strong><small>{included.length ? poolOrder(included.map((pool) => pool.protocol), summary.pools).map(analyticsLabel).join(' + ') : 'No pools selected'}</small></div>
+      {!unavailable && <LiquidityFlow selectedTvl={summary.loading ? null : selectedTvl} totalTvl={totalTvl} inflowEvents={inflowEvents} outflowEvents={outflowEvents} />}
+      <div className="tvlReadout"><span>TVL</span><strong>{amountText(selectedTvl)}</strong><small>{selectedPools.length ? poolOrder(selectedPools, summary.pools).map(analyticsLabel).join(' + ') : 'No pools selected'}</small></div>
     </div>
     <div className="poolSelector"><div className="poolGroup"><small>Solana native</small><div>{poolOrder(SOLANA_POOL_IDS, summary.pools).map(poolButton)}</div></div></div>
   </section>
