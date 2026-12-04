@@ -192,3 +192,71 @@ test('campaign tags on a page load are forwarded lowercased, and only in the acc
   assert.equal(JSON.stringify(requests).includes('social'), false)
   await Promise.all(pending)
 })
+
+test('a visit from a listed AI assistant site counts the site as its source, never the referrer', async (t) => {
+  t.mock.property(process, 'env', { ...process.env, VERCEL_ENV: 'production', TRAFFIC_INGEST_TOKEN: 'a'.repeat(64) })
+  const requests = [], pending = []
+  const key = Symbol.for('@vercel/request-context'), original = globalThis[key]
+  globalThis[key] = { get: () => ({ waitUntil: promise => pending.push(promise) }) }
+  t.after(() => { if (original) globalThis[key] = original; else delete globalThis[key] })
+  t.mock.method(globalThis, 'fetch', async (_url, options) => { requests.push(JSON.parse(options.body)); return new Response(null, { status: 204 }) })
+  const visit = (path, referer) => middleware(new Request(`https://darksol.app${path}`, { headers: { accept: 'text/html', 'x-vercel-ip-country': 'ES', referer } }))
+  visit('/', 'https://www.perplexity.ai/search/secret')
+  assert.deepEqual(requests.at(-1), { country: 'ES', page: '/', source: 'perplexity.ai' })
+  visit('/trace/secret', 'https://claude.ai/chat/secret')
+  assert.deepEqual(requests.at(-1), { country: 'ES', page: '/trace', source: 'claude.ai' })
+  visit('/?utm_source=x', 'https://gemini.google.com/')
+  assert.deepEqual(requests.at(-1), { country: 'ES', page: '/', source: 'x' })
+  visit('/?utm_campaign=launch', 'https://chatgpt.com/')
+  assert.deepEqual(requests.at(-1), { country: 'ES', page: '/', source: 'chatgpt.com' })
+  for (const referer of ['https://perplexity.ai.evil.test/', 'https://evil.test/claude.ai', 'http://claude.ai/', 'https://example.org/']) {
+    visit('/', referer)
+    assert.deepEqual(requests.at(-1), { country: 'ES', page: '/' })
+  }
+  assert.equal(JSON.stringify(requests).includes('secret'), false)
+  await Promise.all(pending)
+})
+
+test('AI fetchers and llms.txt reads count as ai_visit with bounded categories, never as visits', async (t) => {
+  t.mock.property(process, 'env', { ...process.env, VERCEL_ENV: 'production', TRAFFIC_INGEST_TOKEN: 'a'.repeat(64) })
+  assert.ok(config.matcher.includes('/llms.txt'))
+  const requests = [], pending = []
+  const key = Symbol.for('@vercel/request-context'), original = globalThis[key]
+  globalThis[key] = { get: () => ({ waitUntil: promise => pending.push(promise) }) }
+  t.after(() => { if (original) globalThis[key] = original; else delete globalThis[key] })
+  t.mock.method(globalThis, 'fetch', async (url, options) => { requests.push({ url, ...JSON.parse(options.body) }); return new Response(null, { status: 204 }) })
+  const visit = (path, headers = {}, host = 'darksol.app') => middleware(new Request(`https://${host}${path}`, {
+    headers: { accept: '*/*', 'x-vercel-ip-country': 'ES', 'x-forwarded-for': '192.0.2.3', ...headers } }))
+  const ai = (props) => ({ url: 'https://api.darksol.app/internal/events', event: 'ai_visit', props })
+  const claude = { 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)' }
+  assert.equal(visit('/trace/secret', claude).headers.get('x-middleware-next'), '1')
+  assert.deepEqual(requests.at(-1), ai({ agent: 'anthropic', kind: 'user', page: 'trace' }))
+  visit('/payment-links', { 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot' })
+  assert.deepEqual(requests.at(-1), ai({ agent: 'openai', kind: 'training', page: 'payment_links' }))
+  visit('/docs', { 'user-agent': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot', accept: 'text/html' })
+  assert.deepEqual(requests.at(-1), ai({ agent: 'openai', kind: 'user', page: 'docs' }))
+  visit('/', { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/138.0.0.0 Safari/537.36', 'signature-agent': '"https://chatgpt.com"' })
+  assert.deepEqual(requests.at(-1), ai({ agent: 'openai', kind: 'agent', page: 'home' }))
+  visit(`/pay/${'c'.repeat(64)}`, { 'user-agent': 'Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)' })
+  assert.deepEqual(requests.at(-1), ai({ agent: 'perplexity', kind: 'search', page: 'pay' }))
+  visit('/llms.txt', { 'user-agent': 'curl/8.5.0' })
+  assert.deepEqual(requests.at(-1), ai({ page: 'llms_txt' }))
+  visit('/llms.txt', claude, 'docs.darksol.app')
+  assert.deepEqual(requests.at(-1), ai({ agent: 'anthropic', kind: 'user', page: 'llms_txt' }))
+  const counted = requests.length
+  for (const [path, headers, host] of [['/docs/styles.css', claude], ['/api/summary', claude], ['/pay/not-an-invoice', claude],
+    ['/llms.txt', { dnt: '1' }], ['/llms.txt', { 'sec-gpc': '1' }], ['/llms.txt', {}, 'preview.vercel.app'], ['/', claude, 'preview.vercel.app'],
+    ['/', { 'user-agent': 'Googlebot' }], ['/', { 'user-agent': 'Mozilla/5.0', 'signature-agent': '"https://evil.test"' }]]) visit(path, headers, host)
+  middleware(new Request('https://darksol.app/llms.txt', { method: 'HEAD' }))
+  // A signed or named agent's in-app navigation is not a person's page view either.
+  for (const headers of [{ 'signature-agent': '"https://chatgpt.com"' }, claude]) {
+    const response = middleware(new Request('https://darksol.app/api/page-view?page=%2Ftrace', { method: 'POST', headers: { origin: 'https://darksol.app', ...headers } }))
+    assert.equal(response.status, 204)
+  }
+  assert.equal(requests.length, counted)
+  process.env.VERCEL_ENV = 'preview'; visit('/llms.txt'); assert.equal(requests.length, counted)
+  assert.equal(JSON.stringify(requests).includes('secret'), false)
+  assert.equal(JSON.stringify(requests).includes('ES'), false)
+  assert.equal(JSON.stringify(requests).includes('192.0.2.3'), false)
+  await Promise.all(pending)
+})
