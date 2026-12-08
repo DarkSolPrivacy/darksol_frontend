@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /admin-stats
 
 Sitemap: https://darksol.app/sitemap.xml
