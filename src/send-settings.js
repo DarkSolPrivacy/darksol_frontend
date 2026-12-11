@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from './send-options.js'
 const SETTINGS_KEY = 'darksol:send-settings:v1'
 const PENDING_KEY = 'darksol:pending-payments:v1'
 const INTERACTED_KEY = 'darksol:interacted:v1'
+const VISITOR_COUNTED_KEY = 'darksol:visitor-counted:v1'
 // Settings and pending lists are written on mount, so only interaction, onboarding, or a remembered wallet marks a returning visitor.
 const KNOWN_USER_KEYS = [INTERACTED_KEY, 'darksol:onboarded:v2', 'darksol:wallet:v1']
 
@@ -26,6 +27,17 @@ export function isNewVisitor(storage = globalThis.localStorage) {
 
 export function markVisited(storage = globalThis.localStorage) {
   try { storage?.setItem(INTERACTED_KEY, '1') } catch { /* private window: nothing kept */ }
+}
+
+// True at most once per browser while the visitor has not interacted, onboarded, or remembered a wallet.
+export function claimNewVisitorCount(storage = globalThis.localStorage) {
+  try {
+    if (!isNewVisitor(storage) || storage?.getItem(VISITOR_COUNTED_KEY)) return false
+    storage?.setItem(VISITOR_COUNTED_KEY, '1')
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function loadSettings() {

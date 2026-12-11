@@ -27,7 +27,7 @@ import { cancelScheduled, loadScheduled, saveScheduled, scheduledStatus } from '
 import { CONFIDENTIAL_POOLS, allWeak, bucketFor, measuredPrivacy, sendOptions, shieldMoreOffer, simulationRequest, weakOffer, withSimulation } from './send-options.js'
 import { useSimulation } from './use-privacy-analysis.js'
 import { START, awaitsWallet, nextProgress } from './send-progress.js'
-import { isNewVisitor, loadPending, loadSettings, markVisited, savePending, saveSettings } from './send-settings.js'
+import { claimNewVisitorCount, isNewVisitor, loadPending, loadSettings, markVisited, savePending, saveSettings } from './send-settings.js'
 import { preloadRoute } from './preload.js'
 import { MeasuredSummary, PendingPayments, PrivateHint, PrivateOptions, SendSettings, ShieldMore, tokenText } from './private-options.jsx'
 
@@ -691,6 +691,10 @@ function PrivacyHome({ walletSession, settings }) {
   useEffect(() => {
     setReceipt(null); setSendError(''); setSendStatus(''); setSendAttempted(false)
   }, [wallet])
+
+  useEffect(() => {
+    if (!wallet && claimNewVisitorCount()) track('new_visitor', {}, { once: true })
+  }, [])
 
   useEffect(() => {
     if (wallet) { markVisited(); setNewVisitor(false) }
