@@ -48,7 +48,7 @@ function BestBadge({ reason }) {
 }
 
 // `more`: the shield-more offer ({ option, base, on, onToggle }), shown beside the meter.
-export function PrivateOptions({ result, chosen, onChoose, asset, more }) {
+export function PrivateOptions({ result, chosen, onChoose, asset, more, demo = null, onEnterAmount = null }) {
   // Pools opened or closed by hand; the chosen option's pool starts open.
   const [toggled, setToggled] = React.useState({})
   if (!result?.suggested || !chosen) return null
@@ -88,7 +88,11 @@ export function PrivateOptions({ result, chosen, onChoose, asset, more }) {
     </div>
   }
 
-  return <section className="privOptions" aria-label="How to send">
+  return <section className={`privOptions${demo ? ' demo' : ''}`} aria-label={demo ? `Example options for ${demo}` : 'How to send'}>
+    {demo && <div className="privDemo">
+      <span><em className="privDemoTag">Example</em> Options for <b>{demo}</b></span>
+      {onEnterAmount && <button type="button" onClick={onEnterAmount}>Enter your amount</button>}
+    </div>}
     {more && <ShieldMore {...more} base={more.on ? more.base : chosen} asset={asset} />}
     <div className="privList" role="radiogroup" aria-label="How to send">
       {groups.map(group)}

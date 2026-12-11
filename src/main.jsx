@@ -27,7 +27,7 @@ import { cancelScheduled, loadScheduled, saveScheduled, scheduledStatus } from '
 import { CONFIDENTIAL_POOLS, allWeak, bucketFor, measuredPrivacy, sendOptions, shieldMoreOffer, simulationRequest, weakOffer, withSimulation } from './send-options.js'
 import { useSimulation } from './use-privacy-analysis.js'
 import { START, awaitsWallet, nextProgress } from './send-progress.js'
-import { loadPending, loadSettings, savePending, saveSettings } from './send-settings.js'
+import { isNewVisitor, loadPending, loadSettings, markVisited, savePending, saveSettings } from './send-settings.js'
 import { preloadRoute } from './preload.js'
 import { MeasuredSummary, PendingPayments, PrivateHint, PrivateOptions, SendSettings, ShieldMore, tokenText } from './private-options.jsx'
 
@@ -545,8 +545,12 @@ function RouteDetails({ estimate, alternatives, asset, amount, delayMinutes, onD
   </section>
 }
 
+const DEMO_AMOUNTS = { USDC: '100', USDT: '100', SOL: '1' }
+
 function PrivacyHome({ walletSession, settings }) {
   const { wallet, connecting, connectWallet: connectSession } = walletSession
+  const [newVisitor, setNewVisitor] = useState(isNewVisitor)
+  const amountInputRef = useRef(null)
   const [asset, setAsset] = useState('USDC')
   const [destinationAsset, setDestinationAsset] = useState('USDC')
   const prices = useUsdPrices(ASSETS)
@@ -629,8 +633,12 @@ function PrivacyHome({ walletSession, settings }) {
   // Without a trailing dot, so "5." shows, plans and sends as "5".
   const sentAmount = keeping ? (sentRaw !== null && sentRaw > 0n ? rawTokenText(sentRaw, asset) : '') : amount.replace(/\.$/, '')
   const plannedAmounts = strategy === 'multiple' ? receiverAmounts.map((value) => value.replace(/\.$/, '')) : [sentAmount]
-  // The amount the options measure: what is sent, or for shield only all of it.
-  const simRaw = shieldOnly ? totalRaw : sentRaw
+  const demoText = DEMO_AMOUNTS[asset] ?? '100'
+  const demoActive = newVisitor && !wallet && optionsMode && activeShield === 'off' && receiverCount === 1 && !amount.trim()
+  const demoRaw = demoActive ? rawTokenAmount(demoText, asset) : null
+  const optionRaw = demoActive ? demoRaw : sentRaw
+  // The amount the options measure: what is sent (or the example amount for new visitors), or for shield only all of it.
+  const simRaw = shieldOnly ? totalRaw : optionRaw
   const simKey = !isSwap && !isBridge && simRaw > 0n && (!keeping || (totalRaw > simRaw))
     ? JSON.stringify(simulationRequest({ asset, raw: simRaw, settings, deposit: keeping ? totalRaw : null, recipients: receiverCount })) : null
   const sim = useSimulation(simKey, !isSwap && !isBridge ? asset : null)
@@ -683,6 +691,18 @@ function PrivacyHome({ walletSession, settings }) {
   useEffect(() => {
     setReceipt(null); setSendError(''); setSendStatus(''); setSendAttempted(false)
   }, [wallet])
+
+  useEffect(() => {
+    if (wallet) { markVisited(); setNewVisitor(false) }
+  }, [wallet])
+
+  function recordInteraction() {
+    if (!newVisitor) return
+    markVisited()
+    setNewVisitor(false)
+    setShieldMore(false)
+    setChosenOptionId(null)
+  }
 
   useEffect(() => saveScheduled(scheduled), [scheduled])
   // A step running far past its usual time (a service slow to answer, a slow
@@ -814,6 +834,7 @@ function PrivacyHome({ walletSession, settings }) {
   // Fills the amount with `raw`; recipients split what is not kept shielded.
   function useMaximum(raw) {
     if (raw === undefined || raw === null || raw <= 0n) return
+    recordInteraction()
     const kept = keeping && keepRaw !== null && keepRaw < raw ? keepRaw : 0n
     setAmount(rawTokenText(raw, asset)); setReceiverAmounts(shares(raw - kept, receiverCount)); setDirty(true); setReceipt(null)
   }
@@ -1137,16 +1158,16 @@ function PrivacyHome({ walletSession, settings }) {
     return withSimulation(base, data, bucket)
   }
   const amountQuote = useMemo(() => quoteWith(sim?.data), [sim, quote, asset, prices, simRaw])
-  const optionInput = { asset, raw: sentRaw, prices, settings, canRun: (protocol) => browserCanRun(protocol, 'send'),
+  const optionInput = { asset, raw: optionRaw, prices, settings, canRun: (protocol) => browserCanRun(protocol, 'send'),
     recipients: receiverCount, deposit: keeping ? totalRaw : null, paused: PAUSED, shielded: shieldedByPool, balanceOnly: payingShielded }
   // Two sets: the send as typed (deposit only what is sent), and with a common
   // deposit above it, the rest kept shielded. The second is offered, never forced.
   const [plainResult, moreResult] = useMemo(() => {
-    if (!(optionsMode && !keepError && sentRaw > 0n && amountQuote)) return [null, null]
+    if (!(optionsMode && !keepError && optionRaw > 0n && amountQuote)) return [null, null]
     const run = (topUp) => sendOptions({ ...optionInput, quote: amountQuote, topUp })
     return [run(false), keeping || payingShielded ? null : run(true)]
   // optionInput is rebuilt every render; shieldedByPool in it follows shielded.pools, asset and the recipients' amounts.
-  }, [optionsMode, keepError, sentRaw, amountQuote, asset, prices, settings, shielded.pools, receiverAmounts, receiverCount, keeping, payingShielded, totalRaw])
+  }, [optionsMode, keepError, optionRaw, amountQuote, asset, prices, settings, shielded.pools, receiverAmounts, receiverCount, keeping, payingShielded, totalRaw])
   // Every option below 2 of 5: the suggestion looks further, for the option
   // closest to what was typed that reaches it. First past the settings' longest
   // wait. All waits are already in the same prepared table.
@@ -1238,8 +1259,9 @@ function PrivacyHome({ walletSession, settings }) {
   const awaitingShielded = payingShielded && shieldedReading && !recommended
   // Cloak's kept notes are saved in this browser only (its manifest's localNotes).
   const localNotes = (protocol) => Boolean(PROTOCOLS[protocol]?.send.localNotes)
-  const keepsLocally = chosenOption ? localNotes(chosenOption.protocol) && (chosenOption.kept > 0n || chosenOption.kind === 'later')
-    : keeping && localNotes(recommended?.protocol)
+  const keepsLocally = demoActive ? false
+    : chosenOption ? localNotes(chosenOption.protocol) && (chosenOption.kept > 0n || chosenOption.kind === 'later')
+      : keeping && localNotes(recommended?.protocol)
   const shieldLabel = payingShielded ? 'Paying from shielded funds' : shieldOnly ? 'Shielding only' : keeping ? (keepRaw ? `Keeping ${rawTokenText(keepRaw, asset)} ${asset} shielded` : 'Keeping part shielded') : 'Shielding'
   const verb = isSwap ? 'swap' : 'send'
   const shieldOptions = [
@@ -1270,7 +1292,7 @@ function PrivacyHome({ walletSession, settings }) {
     <section className="sendCard panel">
       <div className={`amountRow${payingShielded ? ' fromShielded' : ''}`}>
         <span className="amountUsd">{usdText(amount, prices[asset])}</span>
-        <input aria-label="Amount" type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={amount} onChange={(event) => { const nextAmount = sanitizeAmount(event.target.value); setAmount(nextAmount); if (receiverCount === 1) setReceiverAmounts([keeping ? minus(nextAmount, keepAmount) : nextAmount]); setDirty(true); setReceipt(null) }} />
+        <input ref={amountInputRef} aria-label="Amount" type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={amount} onChange={(event) => { recordInteraction(); const nextAmount = sanitizeAmount(event.target.value); setAmount(nextAmount); if (receiverCount === 1) setReceiverAmounts([keeping ? minus(nextAmount, keepAmount) : nextAmount]); setDirty(true); setReceipt(null) }} />
         {wallet && (payingShielded
           ? <button type="button" className="walletMax shieldedMax" onClick={() => shieldedLocked ? shielded.reveal() : useMaximum(shieldedSpendable)} disabled={shieldedReading || (!shieldedLocked && !shieldedSpendable)}
             title={shieldedLocked ? 'Sign a message to read your shielded balance' : 'The most your shielded balance can pay'}>
@@ -1309,7 +1331,7 @@ function PrivacyHome({ walletSession, settings }) {
           {recipientActions}
         </div>}
         {shieldOnly && <PoolPicker pools={shieldPools.pools} value={shieldPool} onChange={(id) => { if (id !== shieldPool) track('protocol_selected', { protocol: id, where: 'shield' }); setShieldPool(id) }} asset={asset} amountValid={totalRaw > 0n} sort={shieldSort} summary={summary} disabled={sending} labelledBy="shieldPoolLabel" />}
-        {!shieldOnly && receiverAmounts.map((value, index) => <div className={`recipientRow ${totalRaw > 0n && !(recipientAddresses[index] || '').trim() ? 'needsAddress' : ''}`} key={index}><div className="recipientFields"><input className="recipientAddress" aria-label={`Receiver ${index + 1} address`} autoComplete="off" spellCheck="false" placeholder={isBridge ? `${selectedBridgeChain?.name} ${bridgeToken} receiving address` : isSwap ? `${destinationAsset} receiving address` : 'Receiving address'} value={recipientAddresses[index] || ''} onChange={(event) => { const next = [...recipientAddresses]; next[index] = isBridge ? sanitizeBridgeAddress(event.target.value) : sanitizeSolanaAddress(event.target.value); setRecipientAddresses(next); setReceipt(null) }} />{isBridge ? <div className="recipientSwapAsset"><small>{selectedBridgeChain?.name}</small><AssetLogo asset={bridgeToken} /><b>{bridgeToken}</b></div> : isSwap ? <div className="recipientSwapAsset"><small>Receives{swapOutput ? ` ≈ ${compact(swapOutput.amount, tokenDigits(swapOutput.amount, swapOutput.asset))}` : ''}</small><AssetLogo asset={destinationAsset} /><b>{destinationAsset}</b></div> : <div><input className="recipientAmount" aria-label={`Receiver ${index + 1} amount`} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={value} onChange={(event) => { const next = [...receiverAmounts]; next[index] = sanitizeAmount(event.target.value); setReceiverAmounts(next); setDirty(true); setReceipt(null) }} /><b>{asset}</b></div>}</div>{index === 0 && recipientActions}{receiverCount > 1 && <button type="button" aria-label={`Remove receiver ${index + 1}`} onClick={() => removeReceiver(index)}><X /></button>}</div>)}
+        {!shieldOnly && receiverAmounts.map((value, index) => <div className={`recipientRow ${totalRaw > 0n && !(recipientAddresses[index] || '').trim() ? 'needsAddress' : ''}`} key={index}><div className="recipientFields"><input className="recipientAddress" aria-label={`Receiver ${index + 1} address`} autoComplete="off" spellCheck="false" placeholder={isBridge ? `${selectedBridgeChain?.name} ${bridgeToken} receiving address` : isSwap ? `${destinationAsset} receiving address` : 'Receiving address'} value={recipientAddresses[index] || ''} onChange={(event) => { const next = [...recipientAddresses]; next[index] = isBridge ? sanitizeBridgeAddress(event.target.value) : sanitizeSolanaAddress(event.target.value); setRecipientAddresses(next); setReceipt(null) }} />{isBridge ? <div className="recipientSwapAsset"><small>{selectedBridgeChain?.name}</small><AssetLogo asset={bridgeToken} /><b>{bridgeToken}</b></div> : isSwap ? <div className="recipientSwapAsset"><small>Receives{swapOutput ? ` ≈ ${compact(swapOutput.amount, tokenDigits(swapOutput.amount, swapOutput.asset))}` : ''}</small><AssetLogo asset={destinationAsset} /><b>{destinationAsset}</b></div> : <div><input className="recipientAmount" aria-label={`Receiver ${index + 1} amount`} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={value} onChange={(event) => { recordInteraction(); const next = [...receiverAmounts]; next[index] = sanitizeAmount(event.target.value); setReceiverAmounts(next); setDirty(true); setReceipt(null) }} /><b>{asset}</b></div>}</div>{index === 0 && recipientActions}{receiverCount > 1 && <button type="button" aria-label={`Remove receiver ${index + 1}`} onClick={() => removeReceiver(index)}><X /></button>}</div>)}
         {keeping && <div className="recipientRow keepRow">
           <span aria-hidden="true"><ShieldCheck /></span>
           <div className="recipientFields">
@@ -1332,9 +1354,11 @@ function PrivacyHome({ walletSession, settings }) {
       {moreOffer && !chosenOption && <ShieldMore option={moreOffer} asset={asset} on={moreOn} onToggle={toggleMore} />}
       {chosenOption ? <PrivateOptions result={optionResult} chosen={chosenOption} onChoose={(id) => {
         const option = optionResult?.options.find((item) => item.id === id)
-        if (option && option.protocol !== chosenOption?.protocol) track('protocol_selected', { protocol: option.protocol, where: 'send' })
+        if (!demoActive && option && option.protocol !== chosenOption?.protocol) track('protocol_selected', { protocol: option.protocol, where: 'send' })
         setChosenOptionId(id)
       }} asset={asset}
+        demo={demoActive ? `${demoText} ${asset}` : null}
+        onEnterAmount={demoActive ? () => amountInputRef.current?.focus() : null}
         more={moreOffer && { option: moreOffer, base: plainResult?.suggested, on: moreOn, onToggle: toggleMore }} />
         : measured ? <MeasuredSummary {...measured} onAction={() => chooseShield('off')} />
         : recommended && !shieldOnly && <RouteSummary estimate={recommended} asset={resultAsset} delayMinutes={deadlineMinutes} stale={loading} />}
@@ -1344,7 +1368,9 @@ function PrivacyHome({ walletSession, settings }) {
         && <RecentNotesHint className="privHint" entry={shielded.pools.privacycash} assets={[asset]} onRescan={() => shielded.rescan('privacycash')} busy={sending || Boolean(shielded.status)} />}
       {keepsLocally && <p className="privHint">Cloak saves what stays shielded in this browser only. Pay from it here before clearing this site’s data.</p>}
       <div className="sendAction">
-        <div className="actionArea">{chosenOption
+        <div className="actionArea">{demoActive
+          ? <button type="button" onClick={connectWallet} disabled={sending || connecting}>{connecting ? 'Connecting…' : <><Wallet /> Connect wallet</>}</button>
+          : chosenOption
           ? <button type="button" {...progressProps} onClick={() => sendOption(chosenOption)} disabled={sending || connecting || Boolean(wallet && (submitted || !activeValidation.valid))}>{progressFill}{connecting ? 'Connecting…' : sending ? <span className="sendLabel">{sendStatus || 'Sending...'}</span> : !wallet ? <><Wallet /> Connect wallet</> : submitted ? 'Submitted' : optionAction} {!sending && wallet && !submitted && <ArrowRight />}</button>
           : revealFirst
           ? <button type="button" onClick={shielded.reveal} disabled={sending}><ShieldCheck /> Reveal shielded balance</button>
