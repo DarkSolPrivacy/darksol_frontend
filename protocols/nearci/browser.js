@@ -62,13 +62,14 @@ function cachedSeed(address) {
 
 // The account of the connected wallet: from this tab's key, or (when `prompt`)
 // after the wallet signs the key message. Null when it would have to ask.
-async function openAccount(provider, { prompt = true } = {}) {
+async function openAccount(provider, { prompt = true, onStatus } = {}) {
   const address = walletAddress(provider)
   if (!address) throw new Error('Connect a Solana wallet')
   let seed = cachedSeed(address)
   if (!seed) {
     if (!prompt) return null
     if (typeof provider.signMessage !== 'function') throw new Error('This wallet cannot sign messages, which the NEAR Confidential Intents key needs')
+    onStatus?.('Approve the message in your wallet…')
     const { signature } = await provider.signMessage(KEY_MESSAGE)
     if (walletAddress(provider) !== address) throw new Error('Wallet account changed while signing')
     seed = seedFromSignature(signature)
@@ -158,6 +159,7 @@ async function landed(connection, signature, lastValidBlockHeight) {
 // Pays `units` of `asset` from the wallet into the account; resolves once 1Click credited it.
 async function shield({ provider, account, asset, units, onStatus }) {
   const wallet = provider.publicKey
+  onStatus('Asking 1Click for a deposit address…')
   const shieldQuote = await quote({
     mode: 'shield', dry: false, swapType: 'EXACT_INPUT', slippageTolerance: 50, originAsset: TOKENS[asset], destinationAsset: TOKENS[asset],
     amount: String(units), recipient: account.id, refundTo: wallet.toBase58(), deadline: deadline(),
@@ -217,7 +219,7 @@ async function unshield({ account, asset, units, recipient, onStatus }) {
 async function send({ provider, asset, recipients = [], totalBaseUnits, source = 'wallet', onStatus = () => {} }) {
   if (!TOKENS[asset]) throw new Error(`NEAR Confidential Intents does not send ${asset}`)
   if (recipients.length > 1) throw new Error('NEAR Confidential Intents pays one recipient per send')
-  const account = await openAccount(provider, { prompt: true })
+  const account = await openAccount(provider, { prompt: true, onStatus })
   const receipt = createReceipt({ provider: 'nearci', asset, account: account.id })
   if (source === 'wallet') {
     const shielded = await shield({ provider, account, asset, units: BigInt(totalBaseUnits), onStatus })

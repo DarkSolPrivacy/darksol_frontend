@@ -11,11 +11,11 @@ import { payPaymentInvoice, paymentRpcUrl, validateCheckout } from './payment-de
 import { pairNotes, withdrawPaymentNotes } from './payment-withdraw.js'
 import { usdText, useUsdPrices } from './token-price.js'
 import { PAYMENT_ASSETS, assetAmount, cloakMinimum } from './payment-assets.js'
+import { PAUSED, POOLS, rankPools, withdrawalFee } from './shield-pools.js'
+
+export { PAUSED, POOLS, rankPools }
 
 const PRICED = Object.keys(PAYMENT_ASSETS)
-export const POOLS = [{ id: 'privacycash', name: 'Privacy Cash' }, { id: 'cloakc', name: 'Cloak' }]
-// Pools that paused deposits, with the reason the pool pickers show.
-export const PAUSED = Object.fromEntries(Object.values(PROTOCOLS).filter((item) => item.depositsPaused).map((item) => [item.id, item.depositsPaused]))
 const short = (value) => `${value.slice(0, 6)}…${value.slice(-6)}`
 const format = (value, digits = 6) => Intl.NumberFormat('en-US', { maximumFractionDigits: digits }).format(value)
 const tokenAmount = (raw, asset) => format(assetAmount(raw, asset), 9)
@@ -86,43 +86,6 @@ export async function shieldToSelf({ wallet, protocol, asset, amount, onStatus =
 // A collection is recorded in this browser only: telling the server would link it to the deposit.
 const withdrawnKey = (address, id) => `darksol:withdrawn:${address}:${id}`
 
-// A pool's fees for `asset`. Rates set per token (Cloak's pools) replace the
-// defaults; a fixed fee set per token is paid in that token, any other in SOL.
-function poolFees(protocol, asset) {
-  const base = PROTOCOLS[protocol].fees
-  const fees = { ...base, variableRate: base.variableByToken?.[asset] ?? base.variableRate }
-  return asset !== 'SOL' && base.fixedByToken?.[asset] !== undefined ? { ...fees, fixedAmount: base.fixedByToken[asset], fixedToken: asset } : { ...fees, fixedToken: 'SOL' }
-}
-
-// One withdrawal's estimated fee in the asset withdrawn; NaN while a needed price is unknown.
-function withdrawalFee(protocol, asset, amount, prices) {
-  const fees = poolFees(protocol, asset)
-  const fixed = fees.fixedToken === asset ? fees.fixedAmount : prices.SOL && prices[asset] ? fees.fixedAmount * prices.SOL / prices[asset] : NaN
-  return fixed + amount * fees.variableRate
-}
-
-// `pools` (POOLS by default) with each one's estimated withdrawal fee on `amount`
-// and its 24h volume, in `sort` order. A pool with an `unavailable` reason goes last.
-export function rankPools({ pools: list = POOLS, asset, amount, prices, summary, sort, unavailable = {} }) {
-  const pools = list.map((item) => {
-    const fees = poolFees(item.id, asset)
-    const activity = summary.pools.find((entry) => entry.protocol === item.id)
-    const hasVolume = !summary.loading && !summary.error && activity
-      && Number.isFinite(activity.inflow) && activity.inflow >= 0
-      && Number.isFinite(activity.outflow) && activity.outflow >= 0
-    return {
-      ...item, fees, reason: unavailable[item.id],
-      // A fee in the requested asset: the SOL-denominated fixed part is converted at the current price.
-      fee: withdrawalFee(item.id, asset, amount ?? 0, prices),
-      volume: hasVolume ? activity.inflow + activity.outflow : null,
-    }
-  })
-  const volumeAvailable = pools.every((item) => item.volume !== null)
-  // Keep the known order when activity is unavailable; missing data is not zero volume.
-  pools.sort((a, b) => Boolean(a.reason) - Boolean(b.reason) || (sort === 'fees' ? a.fee - b.fee || 0 : volumeAvailable ? b.volume - a.volume : 0))
-  return { pools, volumeAvailable }
-}
-
 export function PoolSort({ sort, onSort }) {
   const settings = useRef(null)
   // Closing on blur hides the radio during label activation and can crash Chrome.
@@ -142,13 +105,20 @@ export function PoolSort({ sort, onSort }) {
   </details>
 }
 
+function poolRateText(fees) {
+  const parts = []
+  if (fees.variableRate > 0) parts.push(`${format(fees.variableRate * 100)}%`)
+  if (fees.fixedAmount > 0 || !parts.length) parts.push(`${format(fees.fixedAmount)} ${fees.fixedToken}`)
+  return parts.join(' + ')
+}
+
 // `amountValid` shows each pool's fee on the amount; without one, its rates.
 // `children` adds rows after the ranked pools.
 export function PoolPicker({ pools, value, onChange, asset, amountValid, sort, summary, disabled, labelledBy, children }) {
   return <fieldset className="paymentPoolPicker" aria-labelledby={labelledBy}><div>{pools.map((item) => <label className={item.reason ? 'unavailable' : value === item.id ? 'selected' : ''} key={item.id}>
     <input type="radio" name="paymentPool" disabled={disabled || Boolean(item.reason)} value={item.id} checked={value === item.id} onChange={() => onChange(item.id)} />
     <img src={LOGOS[item.id].src} alt="" /><span>{item.name}<small>{item.reason || (sort === 'fees'
-      ? amountValid && Number.isFinite(item.fee) ? `${format(item.fee, 9)} ${asset} est. fee` : `${format(item.fees.variableRate * 100)}% + ${format(item.fees.fixedAmount)} ${item.fees.fixedToken}`
+      ? amountValid && Number.isFinite(item.fee) ? `${format(item.fee, 9)} ${asset} est. fee` : poolRateText(item.fees)
       : summary.loading ? 'Loading volume…' : item.volume === null ? 'Volume unavailable' : `$${format(item.volume, 0)} volume / 24h`)}</small></span>
   </label>)}{children}</div></fieldset>
 }

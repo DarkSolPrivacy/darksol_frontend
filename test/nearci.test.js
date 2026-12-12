@@ -10,6 +10,7 @@ import { TOKENS, TREASURY, checkUnshieldIntent } from '../protocols/nearci/inten
 import { PROTOCOLS, listProtocols } from '../protocols/registry.js'
 import { validateManifest } from '../protocols/schema.js'
 import { CONFIDENTIAL_POOLS, DEFAULT_SETTINGS, QUOTE_POOLS, effectiveSettings, poolFee, sendOptions, simulationRequest } from '../src/send-options.js'
+import { poolFees, rankPools, shieldPoolList } from '../src/shield-pools.js'
 
 const signature = Uint8Array.from({ length: 64 }, (_, i) => (i * 37 + 11) % 256)
 
@@ -109,4 +110,47 @@ test('CI is registered but planned: off by default, ranked only with Confidentia
   // The simulation is asked for the confidential pools only when it is on, and the two requests differ.
   assert.deepEqual(simulationRequest({ asset: 'USDC', raw: 25_000_000n, settings: {} }), { asset: 'USDC', amount: '25.000000', maxWait: '24h', recipients: 1 })
   assert.deepEqual(simulationRequest({ asset: 'USDC', raw: 25_000_000n, settings: { confidential: true } }), { asset: 'USDC', amount: '25.000000', maxWait: '24h', recipients: 1, confidential: true })
+})
+
+test('Shield only includes CI when Confidential transactions is on, with its SOL/token fees and volume sorting', () => {
+  assert.deepEqual(shieldPoolList(false).map((pool) => pool.id), ['privacycash', 'cloakc', 'umbrav2'])
+  assert.deepEqual(shieldPoolList(true).map((pool) => pool.id), ['privacycash', 'cloakc', 'umbrav2', 'nearci'])
+
+  const solFees = poolFees('nearci', 'SOL')
+  assert.equal(solFees.fixedAmount, 0.000112297)
+  assert.equal(solFees.fixedToken, 'SOL')
+  assert.equal(solFees.variableRate, 0)
+  assert.equal(poolFees('nearci', 'USDC').fixedAmount, 0.010005)
+  assert.equal(poolFees('nearci', 'USDC').fixedToken, 'USDC')
+  assert.equal(poolFees('nearci', 'USDT').fixedAmount, 0.01001)
+  assert.equal(poolFees('nearci', 'USDT').fixedToken, 'USDT')
+  assert.equal(poolFees('privacycash', 'SOL').fixedAmount, 0.006)
+  assert.equal(poolFees('cloakc', 'SOL').fixedAmount, 0.005)
+  assert.equal(poolFees('cloakc', 'USDC').fixedAmount, 0.45)
+  assert.equal(poolFees('umbrav2', 'USDC').variableRate, 0.001)
+
+  const prices = { USDC: 1, USDT: 1, SOL: 100 }
+  const summary = {
+    loading: false,
+    error: '',
+    pools: [
+      { protocol: 'privacycash', inflow: 400, outflow: 600 },
+      { protocol: 'cloakc', inflow: 100, outflow: 150 },
+      { protocol: 'umbrav2', inflow: 1200, outflow: 800 },
+    ],
+  }
+
+  const usdcByFee = rankPools({ pools: shieldPoolList(true), asset: 'USDC', amount: 100, prices, summary, sort: 'fees' })
+  assert.equal(usdcByFee.pools[0].id, 'nearci')
+  assert.ok(Number.isFinite(usdcByFee.pools[0].fee))
+  const solByFee = rankPools({ pools: shieldPoolList(true), asset: 'SOL', amount: 1, prices, summary, sort: 'fees' })
+  assert.equal(solByFee.pools.find((pool) => pool.id === 'nearci').fee, 0.000112297)
+
+  const byVolume = rankPools({ pools: shieldPoolList(true), asset: 'USDC', amount: 100, prices, summary, sort: 'volume' })
+  assert.equal(byVolume.volumeAvailable, true)
+  assert.deepEqual(byVolume.pools.map((pool) => pool.id), ['umbrav2', 'privacycash', 'cloakc', 'nearci'])
+  assert.equal(byVolume.pools.at(-1).volume, null)
+
+  assert.equal(rankPools({ pools: shieldPoolList(true), asset: 'USDC', amount: 100, prices, summary: { ...summary, loading: true }, sort: 'volume' }).volumeAvailable, false)
+  assert.equal(rankPools({ pools: shieldPoolList(true), asset: 'USDC', amount: 100, prices, summary: { ...summary, error: 'down' }, sort: 'volume' }).volumeAvailable, false)
 })

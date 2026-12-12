@@ -30,6 +30,7 @@ import { START, awaitsWallet, nextProgress } from './send-progress.js'
 import { claimNewVisitorCount, isNewVisitor, loadPending, loadSettings, markVisited, savePending, saveSettings } from './send-settings.js'
 import { preloadRoute } from './preload.js'
 import { MeasuredSummary, PendingPayments, PrivateHint, PrivateOptions, SendSettings, ShieldMore, tokenText } from './private-options.jsx'
+import { shieldPoolList } from './shield-pools.js'
 
 // The pool selector used to hardcode which ids sit under which heading, and the
 // bridge picker named privacycash directly. Both follow the manifests now.
@@ -47,9 +48,6 @@ const FROM_SHIELDED_IDS = SHIELDED_POOL_IDS.filter((id) => PROTOCOLS[id].send.fr
 // Intents). They are not live pools, so no other page lists them.
 const CONFIDENTIAL_SHIELDED_IDS = [...SHIELDED_POOL_IDS, ...CONFIDENTIAL_POOLS.filter((id) => PROTOCOLS[id].modules.shieldedBalance)]
 const CONFIDENTIAL_FROM_SHIELDED_IDS = CONFIDENTIAL_SHIELDED_IDS.filter((id) => PROTOCOLS[id].send.fromShielded)
-// Shield only offers the payment-link pools and Umbra v2, which deposits into the
-// wallet's own private balance but has no payment links.
-const SHIELD_POOLS = [...POOLS, { id: 'umbrav2', name: 'Nimbus' }]
 const sourceName = (source) => source === 'links' ? 'Payment links' : PROTOCOLS[source]?.name || source
 // A pool as people know it ("Privacy Cash", "Cloak"), not its manifest id.
 const poolLabel = (id) => POOLS.find((pool) => pool.id === id)?.name ?? PROTOCOLS[id]?.name ?? id
@@ -1141,12 +1139,16 @@ function PrivacyHome({ walletSession, settings }) {
   const resultAsset = comparison?.asset || asset
   const resultAmount = pickNumber(comparison?.amount, total)
   // Shield only skips the planner: the pool is the one picked from the list.
+  const availableShieldPools = shieldPoolList(settings.confidential === true)
+  const activeShieldPool = availableShieldPools.some((item) => item.id === shieldPool)
+    ? shieldPool
+    : (availableShieldPools.find((item) => !PAUSED[item.id]) ?? availableShieldPools[0]).id
   const shieldBlocked = { ...PAUSED, ...(totalRaw > 0n && totalRaw < PAYMENT_ASSETS[asset].cloakMin ? { cloakc: `Needs at least ${cloakMinimum(asset)}` } : {}) }
-  const shieldPools = rankPools({ pools: SHIELD_POOLS, asset, amount: total, prices, summary, sort: shieldSort, unavailable: shieldBlocked })
+  const shieldPools = rankPools({ pools: availableShieldPools, asset, amount: total, prices, summary, sort: shieldSort, unavailable: shieldBlocked })
   // A pool whose kept notes would live in this browser only (Cloak) shields as a
   // payment link paid to yourself, which the wallet signature recovers anywhere.
-  const shieldViaLinks = !PROTOCOLS[shieldPool].send.keepShielded || Boolean(PROTOCOLS[shieldPool].send.localNotes)
-  const recommended = shieldOnly ? (!shieldBlocked[shieldPool] && { protocol: shieldPool, protocolName: PROTOCOLS[shieldPool].name, available: true }) || null
+  const shieldViaLinks = !PROTOCOLS[activeShieldPool].send.keepShielded || Boolean(PROTOCOLS[activeShieldPool].send.localNotes)
+  const recommended = shieldOnly ? (!shieldBlocked[activeShieldPool] && { protocol: activeShieldPool, protocolName: PROTOCOLS[activeShieldPool].name, available: true }) || null
     : rankings.find((item) => item.available && item.protocol === activeProtocol)
   const alternatives = rankings.filter((item) => item.protocol !== activeProtocol)
   // The measured options for a send, once the quote covers this token; until
@@ -1193,7 +1195,7 @@ function PrivacyHome({ walletSession, settings }) {
   const hintPool = optionResult?.balanceHint?.protocol
   // Shield only and paying from shielded funds show their measured privacy in the pool they go through.
   // Paying from shielded funds has no planner pick until a balance is read; the pool the hint scores stands in.
-  const manualProtocol = shieldOnly ? shieldPool : recommended?.protocol ?? (payingShielded ? hintPool ?? fromShieldedIds[0] : null)
+  const manualProtocol = shieldOnly ? activeShieldPool : recommended?.protocol ?? (payingShielded ? hintPool ?? fromShieldedIds[0] : null)
   const measured = useMemo(() => {
     if (chosenOption || isSwap || isBridge || !amountQuote || !manualProtocol) return null
     const measure = (kind, raw, deposit) => measuredPrivacy({ quote: amountQuote, protocol: manualProtocol, asset, raw: raw ?? 0n, prices, kind, deposit })
@@ -1334,7 +1336,7 @@ function PrivacyHome({ walletSession, settings }) {
           <PoolSort sort={shieldSort} onSort={setShieldSort} />
           {recipientActions}
         </div>}
-        {shieldOnly && <PoolPicker pools={shieldPools.pools} value={shieldPool} onChange={(id) => { if (id !== shieldPool) track('protocol_selected', { protocol: id, where: 'shield' }); setShieldPool(id) }} asset={asset} amountValid={totalRaw > 0n} sort={shieldSort} summary={summary} disabled={sending} labelledBy="shieldPoolLabel" />}
+        {shieldOnly && <PoolPicker pools={shieldPools.pools} value={activeShieldPool} onChange={(id) => { if (id !== activeShieldPool) track('protocol_selected', { protocol: id, where: 'shield' }); setShieldPool(id) }} asset={asset} amountValid={totalRaw > 0n} sort={shieldSort} summary={summary} disabled={sending} labelledBy="shieldPoolLabel" />}
         {!shieldOnly && receiverAmounts.map((value, index) => <div className={`recipientRow ${totalRaw > 0n && !(recipientAddresses[index] || '').trim() ? 'needsAddress' : ''}`} key={index}><div className="recipientFields"><input className="recipientAddress" aria-label={`Receiver ${index + 1} address`} autoComplete="off" spellCheck="false" placeholder={isBridge ? `${selectedBridgeChain?.name} ${bridgeToken} receiving address` : isSwap ? `${destinationAsset} receiving address` : 'Receiving address'} value={recipientAddresses[index] || ''} onChange={(event) => { const next = [...recipientAddresses]; next[index] = isBridge ? sanitizeBridgeAddress(event.target.value) : sanitizeSolanaAddress(event.target.value); setRecipientAddresses(next); setReceipt(null) }} />{isBridge ? <div className="recipientSwapAsset"><small>{selectedBridgeChain?.name}</small><AssetLogo asset={bridgeToken} /><b>{bridgeToken}</b></div> : isSwap ? <div className="recipientSwapAsset"><small>Receives{swapOutput ? ` ≈ ${compact(swapOutput.amount, tokenDigits(swapOutput.amount, swapOutput.asset))}` : ''}</small><AssetLogo asset={destinationAsset} /><b>{destinationAsset}</b></div> : <div><input className="recipientAmount" aria-label={`Receiver ${index + 1} amount`} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={value} onChange={(event) => { recordInteraction(); const next = [...receiverAmounts]; next[index] = sanitizeAmount(event.target.value); setReceiverAmounts(next); setDirty(true); setReceipt(null) }} /><b>{asset}</b></div>}</div>{index === 0 && recipientActions}{receiverCount > 1 && <button type="button" aria-label={`Remove receiver ${index + 1}`} onClick={() => removeReceiver(index)}><X /></button>}</div>)}
         {keeping && <div className="recipientRow keepRow">
           <span aria-hidden="true"><ShieldCheck /></span>
@@ -1348,7 +1350,7 @@ function PrivacyHome({ walletSession, settings }) {
       </div>
       {shieldOnly && <p className="paymentPoolHint shieldPoolHint" role="status">{poolHint(shieldSort, summary, shieldPools.volumeAvailable, 'Estimated fee to withdraw it later. Shielding costs only network fees.')}
         {shieldViaLinks && ' Cloak keeps it as a paid payment link, collected from Payment links.'}
-        {!shieldViaLinks && !PROTOCOLS[shieldPool].send.fromShielded && ` ${poolLabel(shieldPool)} keeps it in its own private balance; DarkSol cannot pay from it yet.`}</p>}
+        {!shieldViaLinks && !PROTOCOLS[activeShieldPool].send.fromShielded && ` ${poolLabel(activeShieldPool)} keeps it in its own private balance; DarkSol cannot pay from it yet.`}</p>}
       {(sendAttempted || amount) && (keepError || (!activeValidation.valid && activeValidation.error !== 'Enter an address')) && <div className="splitStatus">{keepError || (!isBridge && !shieldOnly && !receiversValid && remaining !== null ? `${compact(Math.abs(remaining), 9)} ${asset} ${remaining > 0 ? 'left' : 'over'}` : activeValidation.error)}
         {keeping && sentRaw === 0n && <> · <button type="button" onClick={() => chooseShield('shield')}>Shield it all instead</button></>}</div>}
       {keeping && !keepError && sentRaw > 0n && <div className="keepSummary"><span>{isSwap ? 'Swap' : 'Send'} <b>{rawTokenText(sentRaw, asset)} {asset}</b></span><span><ShieldCheck />Keep <b>{rawTokenText(keepRaw, asset)} {asset}</b> shielded</span></div>}
@@ -1935,12 +1937,13 @@ function WalletPicker({ picker }) {
 }
 
 // Mounted only while the drawer is open, so balances and prices load on demand.
-function WalletPanel({ wallet, onClose, onDisconnect, onPaymentLinks }) {
+function WalletPanel({ wallet, confidential = false, onClose, onDisconnect, onPaymentLinks }) {
   const prices = useUsdPrices(ASSETS)
   // A missing asset is still loading; null means its balance could not be read.
   const [balances, setBalances] = useState({})
   const [copied, setCopied] = useState(false)
-  const { pools, status: scanStatus, reveal, rescan } = useShieldedPools(wallet)
+  const shieldedIds = confidential ? CONFIDENTIAL_SHIELDED_IDS : SHIELDED_POOL_IDS
+  const { pools, status: scanStatus, reveal, rescan } = useShieldedPools(wallet, true, shieldedIds)
   // Paid payment links not collected yet; locked without a saved merchant credential.
   const [links, setLinks] = useState({ state: 'loading' })
 
@@ -1961,9 +1964,10 @@ function WalletPanel({ wallet, onClose, onDisconnect, onPaymentLinks }) {
     return () => controller.abort()
   }, [wallet.address])
 
-  const shielded = { ...pools, links }
-  const locked = SHIELDED_POOL_IDS.filter((id) => pools[id]?.state === 'locked')
-  const failed = SHIELDED_POOL_IDS.filter((id) => pools[id]?.state === 'error')
+  const visiblePools = Object.fromEntries(shieldedIds.filter((id) => pools[id]).map((id) => [id, pools[id]]))
+  const shielded = { ...visiblePools, links }
+  const locked = shieldedIds.filter((id) => pools[id]?.state === 'locked')
+  const failed = shieldedIds.filter((id) => pools[id]?.state === 'error')
   const retryable = [...locked, ...failed]
   const scanning = Object.values(shielded).some((entry) => entry.state === 'loading')
   const shieldedRows = ASSETS.map((asset) => {
@@ -2037,7 +2041,7 @@ function WalletPanel({ wallet, onClose, onDisconnect, onPaymentLinks }) {
 
 // The wallet's one control on every page but analytics: connect, see balances, disconnect.
 // `children`: page actions shown left of the wallet button (the send settings on the home page).
-function WalletMenu({ walletSession, onPaymentLinks, children }) {
+function WalletMenu({ walletSession, confidential = false, onPaymentLinks, children }) {
   const { wallet, connecting, connectWallet, disconnectWallet } = walletSession
   const drawer = useRef(null)
   const [open, setOpen] = useState(false)
@@ -2068,7 +2072,7 @@ function WalletMenu({ walletSession, onPaymentLinks, children }) {
     {error && <p className="walletMenuError" role="alert">{error}</p>}
     <dialog className="walletDrawer" ref={drawer} aria-label="Wallet" onClose={() => setOpen(false)}
       onClick={(event) => { if (event.target === event.currentTarget) drawer.current.close() }}>
-      {open && wallet && <WalletPanel wallet={wallet} onClose={() => drawer.current.close()} onDisconnect={disconnect}
+      {open && wallet && <WalletPanel wallet={wallet} confidential={confidential} onClose={() => drawer.current.close()} onDisconnect={disconnect}
         onPaymentLinks={(event) => { drawer.current.close(); onPaymentLinks(event) }} />}
     </dialog>
   </div>
@@ -2135,7 +2139,7 @@ function App() {
   function openPaymentLinks(event) { event.preventDefault(); closeDrawer(); navigate('/payment-links') }
   function openTrace(event) { event.preventDefault(); closeDrawer(); navigate('/trace') }
   function openAnalyticsPage(event) { event.preventDefault(); closeDrawer(); openAnalytics(protocol) }
-  const walletMenu = <WalletMenu walletSession={walletSession} onPaymentLinks={openPaymentLinks}>
+  const walletMenu = <WalletMenu walletSession={walletSession} confidential={sendSettings.confidential === true} onPaymentLinks={openPaymentLinks}>
     {view === 'home' && <button type="button" className="walletButton topSettings" aria-label="Send settings" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><SlidersHorizontal /></button>}
   </WalletMenu>
   const mobileNav = <>
