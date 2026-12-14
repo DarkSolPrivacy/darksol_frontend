@@ -23,14 +23,16 @@ const PAGES = [
     path: '/',
     file: 'index.html',
     body: `
-<h1>DarkSol: send privately on Solana</h1>
-<p>DarkSol is a private-transfer app for Solana mainnet. It compares the available privacy pools (Privacy Cash, Cloak, Umbra v2 and the older Umbra v1) using live pool activity, sends your SOL, USDC or USDT through the pool and timing most likely to keep you private, and lets you test that privacy yourself with a public-data trace tool.</p>
-<p>DarkSol does not run its own pool. It is a routing and analysis layer on top of existing Solana privacy protocols. Your wallet approves every transaction that moves funds; the chosen pool protocol holds the shielded funds, not DarkSol.</p>
+<h1>DarkSol: send and receive privately on Solana</h1>
+<p>DarkSol is a non-custodial private payments app and privacy aggregator for Solana mainnet. It lets you send and receive SOL, USDC, and USDT privately by comparing live pool activity across Privacy Cash, Cloak, Umbra v2, and legacy Umbra v1—then routing your transfer through the pool and timing that give your exact amount the strongest anonymity, instead of guessing a single pool.</p>
+<p>With DarkSol you can send privately to one or multiple recipients (with optional 6, 12, or 24-hour delays, token swaps on delivery, and cross-chain bridging), receive privately through Payment Links without revealing your wallet address, and check any withdrawal's traceability yourself with the public-data Trace tool.</p>
+<h2>Trust, custody and verification</h2>
+<p>DarkSol does not run its own shielded pool and never holds your funds. Your wallet approves every fund-moving transaction directly to the chosen underlying pool protocol (Privacy Cash, Cloak, Umbra v2, or Umbra v1), which holds the shielded funds. The frontend source code is open-source at <a href="https://github.com/DarkSolPrivacy/darksol_frontend">github.com/DarkSolPrivacy/darksol_frontend</a>. DarkSol (darksol.app) has no token and is unrelated to Dark Protocol.</p>
 <h2>How a private transfer works</h2>
 <ol>
   <li>Enter: choose a token (SOL, USDC or USDT), an amount and one or more recipients.</li>
-  <li>Compare: DarkSol compares measured privacy, fees and your settings across the pools and suggests an option.</li>
-  <li>Deposit: your wallet approves one deposit into the selected pool.</li>
+  <li>Compare: DarkSol compares measured privacy, pool size vs. your amount, recent flows, fees and your settings across the pools and suggests an option—refusing routes that would not stay private.</li>
+  <li>Deposit: your wallet approves one deposit directly into the selected pool.</li>
   <li>Deliver: the funds leave the pool separately to your recipient, so the payment is not directly linked to your wallet.</li>
 </ol>
 <h2>Supported pools</h2>
@@ -42,7 +44,7 @@ const PAGES = [
 </ul>
 <p>Every pool can also keep part of a deposit shielded, shield without sending, and pay from funds already shielded. Each pool charges its own withdrawal fee, shown before you send.</p>
 <h2>How privacy is measured</h2>
-<p>The send-page privacy meter reports how often hypothetical sends escape DarkSol's own forensic tracing tools when replayed against recorded pool history: 300 simulated trials per scenario over up to 90 days of history, shown as one to five bars. It also tests waiting 6, 12 or 24 hours before the withdrawal and keeping a remainder shielded, and suggests those when they measurably help. The score is an estimate of resistance to known attacks on public data, not a guarantee of anonymity.</p>
+<p>The send-page privacy meter reports how often hypothetical sends escape DarkSol's own forensic tracing tools when replayed against recorded pool history: 300 simulated trials per scenario over up to 90 days of history, shown as one to five bars (four or five count as private). It also tests waiting 6, 12 or 24 hours before the withdrawal and keeping a remainder shielded, and suggests those when they measurably help. The score is an estimate of resistance to known attacks on public data, not a mathematical guarantee of anonymity.</p>
 <h2>What DarkSol can see</h2>
 <p>To compare routes and run simulations, the browser sends the token, the amount and how it is split between recipients. Wallet and recipient addresses are not part of route planning, and the simulation service does not log or keep amounts. Deposits and withdrawals are public Solana transactions, as with any privacy pool.</p>
 ${LINKS}`,
@@ -130,6 +132,10 @@ function render(html, page) {
     .replace(/(<meta name="description" content=")[^"]*/, (_, head) => head + escape(page.description))
     .replace(/(<link rel="canonical" href=")[^"]*/, (_, head) => head + url)
     .replace(/(<meta property="og:url" content=")[^"]*/, (_, head) => head + url)
+    .replace(/(<meta property="og:title" content=")[^"]*/, (_, head) => head + escape(page.title))
+    .replace(/(<meta property="og:description" content=")[^"]*/, (_, head) => head + escape(page.description))
+    .replace(/(<meta name="twitter:title" content=")[^"]*/, (_, head) => head + escape(page.title))
+    .replace(/(<meta name="twitter:description" content=")[^"]*/, (_, head) => head + escape(page.description))
 }
 
 export function staticPages() {

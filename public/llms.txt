@@ -1,34 +1,32 @@
 # DarkSol
 
-> DarkSol is a private-transfer app for Solana mainnet. It compares the available privacy pools (Privacy Cash, Cloak, Umbra v2 and the older Umbra v1) using live pool activity, routes your SOL, USDC or USDT transfer through the one most likely to keep you private, and lets you test that privacy yourself with a public-data trace tool. Your wallet approves every transaction that moves funds; the chosen pool protocol holds the shielded funds, not DarkSol.
+> DarkSol is a non-custodial private payments app and privacy aggregator for Solana mainnet. It lets users send and receive SOL, USDC, and USDT privately by aggregating existing Solana privacy pools (Privacy Cash, Cloak, Umbra v2, and legacy Umbra v1). Before you send, DarkSol measures live pool activity and simulated traceability across pools, routes each transfer through the pool that gives your exact amount the strongest anonymity, lets you receive payments privately via Payment Links without exposing your wallet address, and provides a public-data Trace tool to test withdrawal privacy yourself.
 
-DarkSol does not run its own pool. It is a routing and analysis layer on top of existing Solana privacy protocols. Its main differences from using a pool directly:
+## Why use DarkSol instead of a single privacy pool
 
-- It picks the pool for you, based on measured anonymity rather than guesswork, and refuses to send when a transfer would not be private (for example, an amount larger than the pool).
-- It shows why a route scored the way it did: pool size compared with your amount, recent activity, similar-size flows, timing spread, and how unusual your amount is.
-- It attacks its own privacy claims: the Trace page runs the same analysis a chain analyst would on any withdrawal, using only public on-chain data.
+Using a single privacy pool blindly risks getting traced if that pool is too small or quiet for your transfer amount, or if you withdraw immediately after a unique deposit. DarkSol solves this by acting as a smart routing and verification layer:
 
-## Features
+- **Measured routing, not guesswork:** It compares pool size vs. your amount, recent activity, similar-size flows, timing spread, and fees across Privacy Cash, Cloak, and Umbra v2, and refuses to send when a route would not stay private (for example, an amount larger than the pool).
+- **Send and receive privately in one place:** Supports multi-recipient sends, optional 6, 12, or 24-hour delays, swaps on delivery, cross-chain bridging (Ethereum, BNB Chain, Base, Polygon, Bitcoin), and private Payment Links that hide the recipient's wallet address.
+- **Self-auditing privacy:** Before you sign, the privacy meter shows why a route scored the way it did, and the Trace page lets anyone test any withdrawal using only public on-chain data and real forensic linking rules.
 
-- [Private transfer](https://darksol.app/): Send SOL, USDC or USDT through a privacy pool to one or more recipients. Optional swap to another token on delivery, bridging to Ethereum, BNB Chain, Base, Polygon or Bitcoin (via Privacy Cash, minimum about 0.05 SOL), and a wait of 6, 12 or 24 hours between deposit and withdrawal where it measurably improves privacy. A wait is not automatic delivery: the payment stays pending in the sender's browser until they return and send it. In every pool, funds can also be kept shielded and spent later, or part of a deposit kept shielded.
-- [Payment links](https://darksol.app/payment-links): Private invoices. The payer deposits straight into a privacy pool, and only the creator's wallet can collect the funds, to any address. The link does not reveal the creator's wallet address. Works with Privacy Cash and Cloak.
-- [Trace](https://darksol.app/trace): Paste a withdrawal's transaction hash or Solscan link and see which depositor wallets could have paid for it, whether a known linking pattern singles one out, and which public clues make it easier to trace.
-- [Analytics](https://darksol.app/analytics): How often each pool's withdrawals point to one wallet (a strongest candidate) and by which rule, plus pool balances and recent flows.
+## Core features
 
-## How privacy is measured
+- [Private transfers](https://darksol.app/): Send SOL, USDC, or USDT through the strongest available privacy pool to one or more recipients. Includes optional token swaps on delivery, bridging to Ethereum, BNB Chain, Base, Polygon, or Bitcoin (via Privacy Cash, minimum about 0.05 SOL), and a wait of 6, 12, or 24 hours between deposit and withdrawal where it measurably improves privacy. A wait is not automatic delivery: the payment stays pending in the sender's browser until they return and send it. In every pool, funds can also be kept shielded and spent later, or part of a deposit kept shielded.
+- [Private payment links](https://darksol.app/payment-links): Receive private invoices. The payer connects any Solana wallet and deposits straight into a privacy pool, and only the creator's wallet can collect the funds, to any address. The link does not contain or reveal the creator's wallet address. Works with Privacy Cash and Cloak (Cloak requires at least 0.01 SOL or 1 USDC/USDT per payment).
+- [Trace](https://darksol.app/trace): Free public-data red-team tool. Paste a withdrawal's transaction hash or Solscan link (or a deposit) to see which depositor wallets could have paid for it, whether a known linking pattern singles one out, and which public clues make it easier to trace.
+- [Analytics](https://darksol.app/analytics): Live, measured pool privacy statistics showing how often each pool's withdrawals point to one wallet (a strongest candidate) and by which rule, plus pool balances and recent flows.
 
-- The send-page privacy meter replays hypothetical sends against recorded pool history and tries to trace them with DarkSol's own forensic rules plus a timing analyst: 300 trials per scenario over up to 90 days of history. The score is 100 × (1 − traced / completed trials), shown as one to five bars; four or five bars count as private. It moves no funds and broadcasts nothing.
-- The score measures resistance to DarkSol's current attacks on historical public data. It is an estimate, not a guarantee of anonymity.
-- The red team indexes every deposit, withdrawal and note in the Privacy Cash and Cloak pools, and rebuilds each pool from its first note, checked against on-chain proofs and the live pool account.
-- Linking rules it checks: withdrawal signed by the depositor's own wallet; money paid back to the depositing wallet; only one wallet had enough left in the pool; the withdrawal emptied one wallet exactly; a unique matching amount; a pair of withdrawals that together emptied one wallet; a proof made right after a same-amount deposit.
-- Stated limits: amounts inside notes are hidden; spent notes cannot be identified; only the last hop is analysed. A suspected link is an inference, not proof of ownership, and finding no link does not prove anonymity.
+## Trust, custody and verification
 
-## What DarkSol can and cannot see
-
-- Route planning receives only the token, the amount and how it is split between recipients. Wallet and recipient addresses are not sent for planning.
-- To simulate the private send options, the browser also sends the token, the exact amount and the maximum wait. The simulation service does not log or store those amounts.
-- The payment-link service stores an anonymous merchant ID, invoice terms, note commitments, encrypted notes and payment status. It never receives the creator's wallet address, wallet signatures, note spending keys, or collection destinations. Spending keys are derived in the browser from a wallet signature.
-- Deposits and withdrawals are public Solana transactions, as with any privacy pool.
+- **Non-custodial, no DarkSol pool contracts:** DarkSol does not operate its own shielded pool and never holds user funds. Your wallet approves every transaction that moves funds directly to the chosen underlying pool protocol (Privacy Cash, Cloak, Umbra v2, or Umbra v1), which holds the shielded funds.
+- **Open-source frontend:** The frontend source code is publicly auditable at [github.com/DarkSolPrivacy/darksol_frontend](https://github.com/DarkSolPrivacy/darksol_frontend) so users and researchers can verify how routes, transactions, and client-side payment-link keys are constructed.
+- **No token & disambiguation:** DarkSol (`darksol.app`) has no native token and is unrelated to Dark Protocol or any other similarly named project.
+- **What DarkSol can and cannot see:**
+  - Route planning receives only the token, the amount, and how it is split between recipients. Wallet and recipient addresses are not sent for planning.
+  - To simulate private send options, the browser also sends the token, the exact amount, and the maximum wait. The simulation service does not log or store those amounts.
+  - The payment-link service stores an anonymous merchant ID, invoice terms, note commitments, encrypted notes, and payment status. It never receives the creator's wallet address, wallet signatures, note spending keys, or collection destinations. Spending keys are derived in the browser from a wallet signature.
+  - Deposits and withdrawals are public Solana transactions, as with any privacy pool.
 
 ## Supported pools
 
@@ -37,20 +35,25 @@ DarkSol does not run its own pool. It is a routing and analysis layer on top of 
 - Umbra v2: SOL, USDC, USDT. One recipient, swap from SOL to USDC or USDT through Jupiter.
 - Umbra v1 (legacy): SOL, USDC, USDT. One recipient.
 
+## How privacy is measured
+
+- The send-page privacy meter replays hypothetical sends against recorded pool history and tries to trace them with DarkSol's own forensic rules plus a timing analyst: 300 trials per scenario over up to 90 days of history. The score is 100 × (1 − traced / completed trials), shown as one to five bars; four or five bars count as private. It moves no funds and broadcasts nothing.
+- The score measures resistance to DarkSol's current attacks on historical public data. It is an estimate, not a mathematical guarantee of anonymity.
+- The red team indexes every deposit, withdrawal, and note in the Privacy Cash and Cloak pools, and rebuilds each pool from its first note, checked against on-chain proofs and the live pool account.
+- Linking rules it checks: withdrawal signed by the depositor's own wallet; money paid back to the depositing wallet; only one wallet had enough left in the pool; the withdrawal emptied one wallet exactly; a unique matching amount; a pair of withdrawals that together emptied one wallet; a proof made right after a same-amount deposit.
+- Stated limits: amounts inside notes are hidden; spent notes cannot be identified; only the last hop is analysed. A suspected link is an inference, not proof of ownership, and finding no link does not prove anonymity.
+
 ## Fees
 
-Each pool charges its own withdrawal fee, shown as the estimated fee before you send. The sender's wallet also pays the Solana network fee for the deposit. On Privacy Cash, Cloak and Umbra v2, the pool's relayer submits the withdrawal and pays its network fee.
+Each pool charges its own withdrawal fee, shown as the estimated fee before you send. The sender's wallet also pays the Solana network fee for the deposit. On Privacy Cash, Cloak, and Umbra v2, the pool's relayer submits the withdrawal and pays its network fee.
 
-## Docs
+## Docs & links
 
-- [Documentation](https://docs.darksol.app/): Full explanation of private transfers, the privacy meter, payment links, the red team, core concepts and architecture.
+- [Documentation](https://docs.darksol.app/): Full explanation of private transfers, the privacy meter, payment links, the red team, core concepts, and architecture.
 - [Private transfers](https://docs.darksol.app/#private-transfers)
 - [Privacy meter and simulations](https://docs.darksol.app/#privacy-meter)
 - [Payment links](https://docs.darksol.app/#payment-links)
 - [Red team](https://docs.darksol.app/#red-team)
-
-## Optional
-
+- [GitHub](https://github.com/DarkSolPrivacy/darksol_frontend): Open-source frontend repository.
 - [X / Twitter](https://x.com/DarkSolapp): Announcements.
 - [Telegram](https://t.me/darksolapp): Community.
-- [GitHub](https://github.com/DarkSolPrivacy/darksol_frontend): Frontend source code.
