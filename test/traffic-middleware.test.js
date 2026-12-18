@@ -260,3 +260,38 @@ test('AI fetchers and llms.txt reads count as ai_visit with bounded categories, 
   assert.equal(JSON.stringify(requests).includes('192.0.2.3'), false)
   await Promise.all(pending)
 })
+
+test('?notrack=1 sets an opt-out cookie, ignores visits/events, and ?notrack=0 re-enables counting', async (t) => {
+  t.mock.property(process, 'env', { ...process, VERCEL_ENV: 'production', TRAFFIC_INGEST_TOKEN: 'a'.repeat(64) })
+  const requests = [], pending = []
+  const key = Symbol.for('@vercel/request-context'), original = globalThis[key]
+  globalThis[key] = { get: () => ({ waitUntil: (promise) => pending.push(promise) }) }
+  t.after(() => { if (original) globalThis[key] = original; else delete globalThis[key] })
+  t.mock.method(globalThis, 'fetch', async (url, options) => { requests.push({ url, body: JSON.parse(options.body) }); return new Response(null, { status: 204 }) })
+  const get = (url, headers = {}) => middleware(new Request(url, { headers: { accept: 'text/html', 'x-vercel-ip-country': 'ES', ...headers } }))
+
+  // Normal visit sets no cookie and counts.
+  const normal = get('https://darksol.app/')
+  assert.equal(normal.headers.get('set-cookie'), null)
+  assert.equal(requests.length, 1)
+
+  // ?notrack=1 sets Domain=.darksol.app opt-out cookie and skips counting.
+  const optOut = get('https://darksol.app/?notrack=1&utm_source=test')
+  assert.match(optOut.headers.get('set-cookie'), /^darksol_notrack=1; Path=\/; Domain=\.darksol\.app; Max-Age=31536000; Secure; SameSite=Lax$/)
+  assert.equal(requests.length, 1)
+
+  // Subsequent visits (including docs.darksol.app) and beacons with the cookie are ignored and set no new cookie.
+  const docs = get('https://docs.darksol.app/', { cookie: 'other=1; darksol_notrack=1' })
+  assert.equal(docs.headers.get('x-middleware-rewrite'), 'https://docs.darksol.app/docs/index.html')
+  assert.equal(docs.headers.get('set-cookie'), null)
+  middleware(new Request('https://darksol.app/api/event?e=send_started', {
+    method: 'POST', headers: { origin: 'https://darksol.app', 'sec-fetch-site': 'same-origin', cookie: 'darksol_notrack=1' },
+  }))
+  assert.equal(requests.length, 1)
+
+  // ?notrack=0 expires the cookie and resumes counting.
+  const optIn = get('https://darksol.app/?notrack=0', { cookie: 'darksol_notrack=1' })
+  assert.match(optIn.headers.get('set-cookie'), /^darksol_notrack=; Path=\/; Domain=\.darksol\.app; Max-Age=0; Secure; SameSite=Lax$/)
+  assert.equal(requests.length, 2)
+  await Promise.all(pending)
+})

@@ -28,6 +28,8 @@ function aiAgent(request) {
   const userAgent = request.headers.get('user-agent') || ''
   return AI_AGENTS.find(([pattern]) => pattern.test(userAgent))?.slice(1) ?? null
 }
+// Owner opt-out cookie: only ever set when visiting ?notrack=1 (cleared by ?notrack=0).
+const NOTRACK_COOKIE = /(?:^|;\s*)darksol_notrack=1(?:;|$)/
 
 export default function middleware(request) {
   const token = process.env.TRAFFIC_INGEST_TOKEN
@@ -39,6 +41,11 @@ export default function middleware(request) {
   const docsRoot = url.hostname === 'docs.darksol.app' && path === '/'
   const response = beacon ? new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
     : docsRoot ? rewrite(new URL('/docs/index.html', request.url)) : next()
+  const siteHost = ['darksol.app', 'docs.darksol.app'].includes(url.hostname)
+  const notrackParam = !beacon && siteHost && request.method === 'GET' ? url.searchParams.get('notrack') : null
+  if (notrackParam === '1') response.headers.append('Set-Cookie', 'darksol_notrack=1; Path=/; Domain=.darksol.app; Max-Age=31536000; Secure; SameSite=Lax')
+  else if (notrackParam === '0') response.headers.append('Set-Cookie', 'darksol_notrack=; Path=/; Domain=.darksol.app; Max-Age=0; Secure; SameSite=Lax')
+  const ignoredOwner = notrackParam === '1' || (notrackParam !== '0' && NOTRACK_COOKIE.test(request.headers.get('cookie') || ''))
   const page = productEvent ? null : routeView ? url.searchParams.get('page')
     : docsRoot || ['/docs', '/docs/index.html'].includes(path) ? '/docs'
     : url.hostname !== 'darksol.app' ? null
@@ -59,7 +66,7 @@ export default function middleware(request) {
   // Any client reading llms.txt counts, named or not; an AI fetcher counts on a page.
   const llms = path === '/llms.txt', agent = !beacon && aiAgent(request), ai = llms || agent
   if (process.env.VERCEL_ENV !== 'production' || !/^[a-f0-9]{64}$/.test(token || '')
-    || !['darksol.app', 'docs.darksol.app'].includes(url.hostname) || !(page || validEvent || llms)
+    || !siteHost || !(page || validEvent || llms) || ignoredOwner
     || (!beacon && (request.method !== 'GET' || (!ai && !request.headers.get('accept')?.includes('text/html'))))
     || /prefetch|prerender/i.test(`${request.headers.get('purpose')} ${request.headers.get('sec-purpose')}`)
     || (!ai && /bot|crawler|spider|headless|preview/i.test(request.headers.get('user-agent') || ''))
