@@ -4,6 +4,7 @@
 import bs58 from 'bs58'
 
 const BASE58_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
+const BASE58_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 // What a copy from a chat or a PDF can carry unseen: soft hyphens, zero-width
 // spaces and joiners, bidi marks, word joiners and the BOM.
 const INVISIBLE = /[­​-‏‪-‮⁠-⁤﻿]/g
@@ -23,6 +24,74 @@ export function parseSignature(input) {
   const candidate = BASE58_SIGNATURE.test(text) ? text : /\/tx\/([1-9A-HJ-NP-Za-km-z]+)(?:[/?#]|$)/.exec(text)?.[1]
   if (!candidate || !BASE58_SIGNATURE.test(candidate)) return null
   try { return bs58.decode(candidate).length === 64 ? candidate : null } catch { return null }
+}
+
+/**
+ * A pasted Solana wallet address, or an explorer link (Solscan /account/…,
+ * Solana Explorer /address/…) to one, as a 32-byte base58 public key; null otherwise.
+ */
+export function parseAddress(input) {
+  const text = String(input ?? '').normalize('NFKC').replace(INVISIBLE, '').trim()
+  const candidate = BASE58_ADDRESS.test(text)
+    ? text
+    : /\/(?:account|address)\/([1-9A-HJ-NP-Za-km-z]+)(?:[/?#]|$)/.exec(text)?.[1]
+  if (!candidate || !BASE58_ADDRESS.test(candidate)) return null
+  try { return bs58.decode(candidate).length === 32 ? candidate : null } catch { return null }
+}
+
+/**
+ * Parses any Trace search input (or /trace/:value URL segment) into either a
+ * transaction hash (`{ kind: 'tx', value }`) or wallet address (`{ kind: 'wallet', value }`).
+ */
+export function parseTraceTarget(input) {
+  const tx = parseSignature(input)
+  if (tx) return { kind: 'tx', value: tx }
+  const wallet = parseAddress(input)
+  if (wallet) return { kind: 'wallet', value: wallet }
+  return null
+}
+
+/**
+ * High-level exposure verdict for a `wallet-trace/1` response.
+ */
+export function walletVerdict(report) {
+  const s = report?.summary
+  if (!s) return null
+  if (s.exposed > 0) {
+    const title = s.total === 1
+      ? '1 exposed pool transfer'
+      : s.exposed === s.total
+        ? `${formatCount(s.exposed)} exposed pool transfers`
+        : `${formatCount(s.exposed)} of ${formatCount(s.total)} pool transfers exposed`
+    return { tone: 'strongest', badge: 'Exposed', title }
+  }
+  if (s.probable > 0) {
+    const title = s.total === 1
+      ? '1 probable pool link'
+      : s.probable === s.total
+        ? `${formatCount(s.probable)} probable pool links`
+        : `${formatCount(s.probable)} of ${formatCount(s.total)} transfers likely exposed`
+    return { tone: 'probable', badge: 'Likely exposed', title }
+  }
+  if (s.total > 0 && s.pending === s.total) {
+    return {
+      tone: 'pending',
+      badge: 'Indexing',
+      title: `${formatCount(s.total)} recent pool transfer${s.total === 1 ? '' : 's'} indexing`,
+    }
+  }
+  if (s.total > 0) {
+    return {
+      tone: 'hidden',
+      badge: 'Unlinked',
+      title: `No exposed links across ${formatCount(s.total)} pool transfer${s.total === 1 ? '' : 's'}`,
+    }
+  }
+  return {
+    tone: 'neutral',
+    badge: 'No activity',
+    title: 'No privacy pool activity found',
+  }
 }
 
 /** Event ids are program:tree:epoch:signature:outer[:inner]. */
@@ -82,17 +151,29 @@ const value = (observation) => observation?.value === null || observation?.value
  * The newest deposit of exactly the withdrawn amount when it landed within about
  * a minute: the first thing an observer checks. `alone`: no other transfer in
  * that minute. `proofAfter`: the proof was built on the pool right after it.
+ * `strong`: uniquely singled out within that minute (alone, proof built right
+ * after, or the only same-amount deposit in that minute).
  */
 export function amountLead(report) {
   const byId = observationsById(report?.observations)
   const slots = value(byId.nearest_amount_match_slots)
   if (slots === null || slots > CLOSE_SLOTS) return null
   const signature = signatureOfEvent(byId.nearest_amount_match_slots.sources?.[0])
+  const alone = value(byId.crowding_deposits) === 1 && value(byId.crowding_withdrawals) === 0
+  const proofAfter = byId.root_lag_leaves?.value === '0' && signatureOfEvent(byId.root_lag_slots?.sources?.[0]) === signature
+  const targetSlot = report?.target?.slot
+  const relatedMatches = [...sameAmountDeposits(report).values()]
+  const closeMatches = targetSlot == null
+    ? 0
+    : relatedMatches.filter((row) => row.slot != null && Math.abs(Number(targetSlot) - Number(row.slot)) <= CLOSE_SLOTS).length
+  const totalMatches = (value(byId.deposits_net_equal_gross) ?? 0) + (value(byId.deposits_gross_equal_net) ?? 0)
+  const uniqueClose = closeMatches > 0 ? closeMatches === 1 : (alone || proofAfter || totalMatches === 1)
   return {
     signature,
     seconds: slotsToSeconds(slots),
-    alone: value(byId.crowding_deposits) === 1 && value(byId.crowding_withdrawals) === 0,
-    proofAfter: byId.root_lag_leaves?.value === '0' && signatureOfEvent(byId.root_lag_slots?.sources?.[0]) === signature,
+    alone,
+    proofAfter,
+    strong: Boolean(signature && (alone || proofAfter || uniqueClose)),
   }
 }
 
@@ -242,6 +323,13 @@ export const PROBABLE_MAX = 6
 // Possible candidates listed at most.
 export const POSSIBLE_MAX = 30
 
+/** True when a legacy linker/1 `same_address` link has no amount or root corroboration. */
+function isUncorroboratedSameAddress(linkage) {
+  if (linkage?.status !== 'linked' || linkage.rule !== 'same_address' || !linkage.wallet) return false
+  const entry = (linkage.top ?? []).find((item) => item?.wallet === linkage.wallet)
+  return Boolean(entry && !candidateClues(entry).length)
+}
+
 /**
  * The wallets that could have paid for a withdrawal, in three tiers, best first,
  * one row per wallet (or per deposit whose wallet is unknown):
@@ -258,7 +346,8 @@ export function candidateTiers(report) {
   const linkage = report?.linkage ?? null
   const lead = amountLead(report)
   const target = report?.target?.slot ?? null
-  const named = linkage?.status === 'linked' ? linkage.wallet : null
+  const staleSame = isUncorroboratedSameAddress(linkage)
+  const named = linkage?.status === 'linked' && !staleSame ? linkage.wallet : null
   const strong = named && linkage.tier === 'strong' ? named : null
   const slots = new Map((report?.candidates?.items ?? []).map((item) => [item.signature, item.slot]))
   const matched = sameAmountDeposits(report)
@@ -290,7 +379,11 @@ export function candidateTiers(report) {
   // An older backend may name a wallet without listing it.
   if (named && !rows.has(named)) add({ wallet: named, signature: null, seconds: null, clues: [], rule: linkage.rule, lead: false }, 0)
   const all = [...rows.values()].sort((a, b) => a.order - b.order).map(({ order, ...row }) => row)
-  const strongest = all.filter((row) => strong && row.wallet === strong)
+  const strongest = strong
+    ? all.filter((row) => row.wallet === strong)
+    : lead?.strong
+      ? all.filter((row) => row.lead)
+      : []
   const rest = all.filter((row) => !strongest.includes(row))
   const clued = rest.filter((row) => row.clues.length || row.rule)
   const probable = clued.length <= PROBABLE_MAX ? clued : clued.filter((row) => row.lead || row.rule)
@@ -300,39 +393,64 @@ export function candidateTiers(report) {
 
 /**
  * What an observer concludes about a withdrawal, or null for a deposit or a
- * report with nothing to conclude: the strongest candidate when a strong rule
- * names one wallet, else how many probable candidates there are (a same-amount
- * deposit seconds before is the first an observer would bet on, even when its
- * round amount keeps every rule from naming it), else the crowd it hides in. A
- * withdrawal the stored history has not reached says whether it is fresh or
- * waiting on it.
+ * report with nothing to conclude. Strongest covers both strong linker rules
+ * and a unique same-amount deposit landing seconds before the withdrawal.
  */
 export function traceVerdict(report, now = Date.now() / 1000) {
   const linkage = report?.linkage ?? null
   if (linkage?.status === 'deposit') return null
+  const staleSame = isUncorroboratedSameAddress(linkage)
+  const lead = amountLead(report)
   const { strongest, probable } = candidateTiers(report)
-  if (strongest.length) return { tone: 'strongest', title: 'One strongest candidate', text: LINK_RULES[linkage.rule] ?? 'A rule names this one wallet.' }
+  if (strongest.length) {
+    const hit = strongest[0]
+    const rule = hit.rule ?? (linkage?.status === 'linked' && !staleSame && linkage.tier === 'strong' ? linkage.rule : null)
+    const span = hit.lead ? lead?.seconds : hit.seconds
+    const text = rule
+      ? (LINK_RULES[rule] ?? 'A rule names this one wallet.')
+      : `Same-amount deposit landed ${formatSpan(span)} earlier${lead?.alone ? ' with no other activity that minute' : ''}.`
+    return { tone: 'strongest', badge: 'Exposed', title: '1 strong candidate', text, candidate: hit }
+  }
   if (probable.length) {
-    const lead = probable.find((row) => row.lead)
+    const leadRow = probable.find((row) => row.lead)
     const likely = probable.find((row) => row.rule)
     return {
-      tone: 'probable', title: probable.length === 1 ? 'One probable candidate' : `${probable.length} probable candidates`,
-      text: lead ? `A deposit of the same amount landed ${formatSpan(lead.seconds)} before it. Not proven, but it is the first match an observer checks.`
-        : likely ? `${LINK_RULES[likely.rule] ?? 'A rule points to one wallet.'} Likely, but not proven.`
-        : 'Each one has a clue that fits this withdrawal, but none is certain.',
+      tone: 'probable',
+      badge: 'Likely exposed',
+      title: probable.length === 1 ? '1 probable candidate' : `${probable.length} probable candidates`,
+      text: leadRow ? `A deposit of the same amount landed ${formatSpan(leadRow.seconds)} before it.`
+        : likely ? (LINK_RULES[likely.rule] ?? 'A rule points to one wallet.')
+        : 'Multiple wallets share clues that fit this withdrawal.',
+      candidate: leadRow ?? likely ?? probable[0],
     }
   }
-  if (linkage?.status === 'ranked') return { tone: 'hidden', title: `Hidden among ${formatCount(linkage.candidates)} wallets`, text: 'No clue points to any one wallet.' }
+  if (linkage?.status === 'ranked' || staleSame) {
+    return {
+      tone: 'hidden',
+      badge: 'Unlinked',
+      title: `Hidden among ${formatCount(linkage.candidates)} wallets`,
+      text: 'No public clue points to a single wallet.',
+      candidate: null,
+    }
+  }
   if (linkage?.status === 'unexplained') {
-    return { tone: 'hidden', title: 'No single wallet could have paid for it', text: 'No depositor had enough left in the pool, so the money may come from deposits made for someone else.' }
+    return {
+      tone: 'hidden',
+      badge: 'Unlinked',
+      title: 'Unlinked to any single depositor',
+      text: 'No single depositor balance accounts for this withdrawal.',
+      candidate: null,
+    }
   }
   const behind = historyBehind(report, now)
   if (behind) {
     return behind.fresh
-      ? { tone: 'pending', title: 'Fresh withdrawal, still being processed', text: `It landed ${formatSpan(behind.age)} ago, and the pool history is still being replayed up to it. Check back in a few minutes.` }
-      : { tone: 'pending', title: 'Not traced yet', text: `The stored pool history stops about ${formatCount(behind.transactions)} transaction${behind.transactions === 1 ? '' : 's'} before this withdrawal. It can be traced once that history is filled in.` }
+      ? { tone: 'pending', badge: 'Indexing', title: 'Still indexing', text: `Landed ${formatSpan(behind.age)} ago. Pool history is catching up — check back in a few minutes.`, candidate: null }
+      : { tone: 'pending', badge: 'Pending', title: 'Not traced yet', text: `Pool history stops about ${formatCount(behind.transactions)} transaction${behind.transactions === 1 ? '' : 's'} before this withdrawal.`, candidate: null }
   }
-  if (linkage?.status === 'not_computed') return { tone: 'pending', title: 'No candidates yet', text: 'Candidates for this transaction have not been worked out yet. They appear after the next indexing cycle.' }
+  if (linkage?.status === 'not_computed') {
+    return { tone: 'pending', badge: 'Indexing', title: 'Processing candidates', text: 'Candidates appear after the next indexing cycle.', candidate: null }
+  }
   return null
 }
 
@@ -403,9 +521,10 @@ export function reportEntityHighlights(report) {
   const linkage = report?.linkage ?? null
   const isDeposit = linkage?.status === 'deposit' || report?.target?.direction === 'deposit'
   const lead = isDeposit ? null : amountLead(report)
+  const staleSame = isUncorroboratedSameAddress(linkage)
   const depositorAddr = isDeposit
     ? (linkage?.wallet ?? report?.target?.signer ?? null)
-    : (linkage?.wallet ?? (lead ? depositorOf(report, lead.signature) : null))
+    : ((!staleSame ? linkage?.wallet : null) ?? (lead ? depositorOf(report, lead.signature) : null))
   const depositorEntity = entityOf(report, depositorAddr)
   const depositor = depositorEntity ? { address: depositorAddr, entity: depositorEntity } : null
 
@@ -439,10 +558,95 @@ export function reportEntityHighlights(report) {
 
 const KNOWN_ASSETS = Object.freeze({
   SOL: { symbol: 'SOL', decimals: 9 },
+  USDC: { symbol: 'USDC', decimals: 6 },
+  USDT: { symbol: 'USDT', decimals: 6 },
   So11111111111111111111111111111111111111112: { symbol: 'SOL', decimals: 9 },
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: 'USDC', decimals: 6 },
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: 'USDT', decimals: 6 },
 })
+
+const TRAIL_VIA_VERBS = Object.freeze({
+  exchange: 'Exchange transfer',
+  casino: 'Casino transfer',
+  card: 'Card transfer',
+  instant_swap: 'Instant swap',
+  bridge: 'Bridge transfer',
+  terminal: 'Terminal trade',
+  perps: 'Perps trade',
+  dex: 'DEX swap',
+  privacy_pool: 'Pool transfer',
+})
+
+/** Elapsed seconds between a trail event and its deposit/withdrawal anchor. */
+export function trailEventSpan(event, anchorSlot, anchorBlockTime = null) {
+  if (!event) return null
+  if (event.blockTime != null && anchorBlockTime != null) {
+    return Math.abs(Number(event.blockTime) - Number(anchorBlockTime))
+  }
+  if (event.slot != null && anchorSlot != null) {
+    return Math.abs(slotSpan(event.slot, anchorSlot))
+  }
+  return null
+}
+
+/** Concise label for a trail event's action in the Wallet trail table (includes exact amount when known). */
+export function formatTrailAction(event) {
+  if (!event || typeof event !== 'object') return ''
+  const asset = event.asset ? KNOWN_ASSETS[event.asset] ?? null : null
+  const moved = event.amount != null && asset ? formatAmount(event.amount, asset) : null
+  if (event.direction === 'in') return moved ? `Received ${moved}` : 'Funded wallet'
+  if (event.direction === 'out') return moved ? `Sent ${moved}` : 'Sent funds'
+  return TRAIL_VIA_VERBS[event.entity?.category] ?? 'Public tx'
+}
+
+/**
+ * Amount-free role label for the Hero flow wing cards, so earlier/later
+ * wallet transactions show which protocols/services the wallets use without
+ * creating confusing arithmetic against the pool hop amount.
+ */
+export function formatTrailWingLabel(event, side = 'before') {
+  if (!event || typeof event !== 'object') return ''
+  const cat = event.entity?.category
+  if (event.direction === 'in') {
+    if (side === 'after') {
+      if (cat === 'exchange') return 'Exchange activity'
+      if (cat === 'casino') return 'Casino activity'
+      if (cat === 'bridge') return 'Bridge activity'
+      return TRAIL_VIA_VERBS[cat] ?? 'Wallet activity'
+    }
+    if (cat === 'exchange') return 'Exchange funding'
+    if (cat === 'casino') return 'Casino payout'
+    if (cat === 'bridge') return 'Bridge inflow'
+    return 'Funded wallet'
+  }
+  if (event.direction === 'out') {
+    if (cat === 'exchange') return side === 'before' ? 'Used exchange' : 'Sent to exchange'
+    if (cat === 'casino') return side === 'before' ? 'Used casino' : 'Sent to casino'
+    if (cat === 'card') return 'Card top-up'
+    if (cat === 'bridge') return 'Bridge transfer'
+    return 'Sent funds'
+  }
+  return TRAIL_VIA_VERBS[cat] ?? 'Public activity'
+}
+
+/** Short relative timing string for a trail event ("51 s before", "29 s after"). */
+export function formatTrailTiming(seconds, timing) {
+  if (seconds == null) return ''
+  const span = formatSpan(seconds)
+  if (span === '–') return ''
+  return timing === 'after_withdrawal' ? `${span} after` : `${span} before`
+}
+
+/** Compact one-line summary for the collapsed Pool activity dropdown header. */
+export function activitySummary(report, groupCount = 0) {
+  const byId = observationsById(report?.observations)
+  const deps = value(byId.crowding_deposits)
+  const wds = value(byId.crowding_withdrawals)
+  if (deps !== null && wds !== null) {
+    return `${formatCount(deps)} deposit${deps === 1 ? '' : 's'} · ${formatCount(wds)} withdrawal${wds === 1 ? '' : 's'} in 1 min`
+  }
+  return groupCount ? `${formatCount(groupCount)} recent tx${groupCount === 1 ? '' : 's'}` : ''
+}
 
 export const COUNTERPARTY_CLASS_LABELS = Object.freeze({
   relayer: 'Relayer',

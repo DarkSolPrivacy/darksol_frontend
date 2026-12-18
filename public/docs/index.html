@@ -148,9 +148,9 @@
         <h2 id="privacy-meter-title">Privacy meter &amp; simulations</h2>
         <p>We construct hypothetical sends and try to trace them using our forensic model. The simulation uses real indexed pool history and synthetic deposit and withdrawal records. It moves no funds, broadcasts no transaction, and does not execute private proofs or Solana's transaction simulation.</p>
         <ol class="steps" role="list">
-          <li><strong>Record the history</strong><span>Our production forensic linker processes the pool's public history, recording wallet budgets, unspent deposits and earlier withdrawals.</span></li>
+          <li><strong>Record the history</strong><span>DarkSol indexes public pool history across deposits and withdrawals on Solana.</span></li>
           <li><strong>Construct a send</strong><span>A synthetic sender deposits and withdraws the proposed amounts at historical times, with the selected wait and fees.</span></li>
-          <li><strong>Try to trace it</strong><span>A fast probe applies the linker's rules to the hypothetical withdrawal. A second analyst knows our sending strategy and guesses the sender using amounts and timing. A trial counts as traced if either identifies the synthetic sender.</span></li>
+          <li><strong>Try to trace it</strong><span>Our forensic model evaluates whether the synthetic withdrawal can be linked back to its deposit from public activity, amounts, and timing.</span></li>
           <li><strong>Repeat</strong><span>The exact-amount simulator runs 300 trials per scenario over up to 90 days of recorded history. Each scenario specifies the pool, token, amount, strategy, deposit candidate and wait.</span></li>
         </ol>
         <h3 id="bars">What the bars mean</h3>
@@ -206,52 +206,32 @@
         <p>Your payment links are tied to your wallet, not to this browser. Signing in with the same wallet on any device finds your links and lets you collect them. The download button in <strong>Your payment links</strong> saves a backup of every invoice record, so a copy exists outside DarkSol. Deleting a link disables it and removes its record from DarkSol. If the link may already have been paid, choose <strong>Download and delete</strong>.</p>
       </section>
       <section id="red-team" aria-labelledby="red-team-title">
-        <h2 id="red-team-title">Red team</h2>
-        <p>The red team tests privacy from an outside observer's perspective. Using only public Solana data, it takes a withdrawal from a privacy pool and does what a chain analyst would: work out which depositor wallet most likely paid for it, and how many others could have. You can run it yourself on the <strong>Trace</strong> page in the app.</p>
-        <figure class="diagram">
-          <a href="/docs/red-team-flow.svg"><img src="/docs/red-team-flow.svg" width="880" height="420" alt="Pipeline diagram. Always running: DarkSol indexes every Privacy Cash and Cloak pool transaction on Solana for SOL, USDC and USDT (step 1), replays each pool from its first note (step 2), and verifies the replay against on-chain proof roots and the live pool account (step 3). For each trace: you paste a withdrawal signature or Solscan link; the verified pool history gives every note in the pool when its proof was made (step 4); linking rules are applied to the depositor wallets (step 5); and a report shows the verdict, likely sources, public clues and limits (step 6). It uses public data only, the same view an outside analyst has." /></a>
-          <figcaption>Pool history is collected and checked continuously; each trace runs against it.</figcaption>
-        </figure>
+        <h2 id="red-team-title">Red team &amp; forensics</h2>
+        <p>Privacy pools hide the cryptographic link between a deposit and a withdrawal, but public on-chain behavior still leaves a trail. DarkSol's forensic engine analyzes pools from an outside observer's perspective using only public Solana data, showing how easily a naive transfer can be traced — and why timing, pool depth, and routing matter. You can test any withdrawal yourself on the <strong>Trace</strong> page.</p>
         <ol class="steps" role="list">
-          <li><strong>Index</strong><span>DarkSol records every deposit, withdrawal and note in the Privacy Cash and Cloak pools for SOL, USDC and USDT.</span></li>
-          <li><strong>Replay and verify</strong><span>Each pool is rebuilt from its first note and checked against the proofs on-chain and the live pool account, so the history a trace relies on matches the chain.</span></li>
-          <li><strong>Trace</strong><span>Paste a withdrawal's tx hash or Solscan link. The trace lists every note that could have paid for it, then applies the rules below to the wallets that deposited them and sorts those wallets into candidates. Paste a deposit instead to see the withdrawals its wallet is the candidate for. A withdrawal from the last few minutes appears after the next indexing cycle.</span></li>
+          <li><strong>Index public pool history</strong><span>DarkSol continuously records public deposits and withdrawals across supported Solana privacy pools for SOL, USDC and USDT.</span></li>
+          <li><strong>Correlate funding patterns</strong><span>When you trace a withdrawal, our forensic model evaluates pool activity, timing, amounts, and wallet history to rank the depositor wallets most likely to have funded it.</span></li>
+          <li><strong>Surface the surrounding trail</strong><span>We also inspect recent public transactions around the deposit and withdrawal for interactions with known exchanges, casinos, bridges, and DEXs to illustrate how funds connect beyond the pool.</span></li>
         </ol>
-        <h3 id="reading-a-report">Reading a report</h3>
+        <h3 id="reading-a-report">Reading a trace</h3>
         <dl class="concepts">
-          <div><dt>Verdict</dt><dd><strong>One strongest candidate</strong> when a rule below singles out one depositor; <strong>N probable candidates</strong> when no rule does, but some wallets have a clue that fits, such as a deposit of the same amount within a minute before; <strong>Hidden among N wallets</strong> when nothing points to any one of the wallets that could have paid; <strong>No single wallet could have paid for it</strong> when no depositor had enough left in the pool.</dd></div>
-          <div><dt>Public clues</dt><dd>Shown first: the deposit of the same amount right before the withdrawal, whether anything else happened in that minute and whether the proof was made right after it, then how many deposits match the amount, how busy the pool was in the minute before, and how common the amount is. Amber marks what makes a withdrawal easier to trace. None of these is proof, and they are never combined into a score.</dd></div>
-          <div><dt>Candidates</dt><dd>The wallets that could have paid, in three tiers. <strong>Strongest</strong>: the one wallet a rule names. <strong>Probable</strong>: wallets with a clue that fits, such as a same-amount deposit, exactly the amount left in the pool, or a deposit right before the proof. When more than six wallets share a clue it no longer narrows anything down, so only the one timing backs stays probable. <strong>Possible</strong>: the other wallets that had enough in the pool, the most recent first, at most 30.</dd></div>
-          <div><dt>How this was checked</dt><dd>Collapsed under the report: how the pool history was verified, and what the report cannot tell, such as the hidden amount inside each note, or where money held in the pool first came from. While evidence is still being collected, the figures are bounds, not exact values.</dd></div>
+          <div><dt>Verdict</dt><dd><strong>Exposed</strong> when public patterns strongly point to a single depositor wallet; <strong>Likely exposed</strong> when a small set of wallets share strong matching clues; <strong>Unlinked</strong> when public activity does not narrow the withdrawal down to one source.</dd></div>
+          <div><dt>Flow &amp; wallet trail</dt><dd>Shows the inferred path from depositor through the pool to the recipient, alongside any known public services (exchanges, casinos, bridges, or DEXs) seen in adjacent transactions.</dd></div>
+          <div><dt>Candidates</dt><dd>Collapsed under the trace: the depositor wallets ranked from strongest to possible based on public on-chain signals.</dd></div>
         </dl>
-        <h3 id="linking-rules">Linking rules</h3>
-        <table>
-          <caption>Patterns that make one wallet the strongest candidate</caption>
-          <thead><tr><th scope="col">Rule</th><th scope="col">What the observer sees</th></tr></thead>
-          <tbody>
-            <tr><td>Own signature</td><td>The withdrawal was signed by the depositor's own wallet.</td></tr>
-            <tr><td>Paid back to itself</td><td>The money went back to the wallet that deposited it.</td></tr>
-            <tr><td>Only wallet with enough</td><td>Only one wallet had enough left in the pool to pay for it.</td></tr>
-            <tr><td>Emptied the wallet</td><td>It took exactly what one wallet had left in the pool.</td></tr>
-            <tr><td>Same amount</td><td>It took exactly what one wallet deposited, and no other deposit has that amount.</td></tr>
-            <tr><td>Pair emptied the wallet</td><td>Together with an earlier withdrawal, it emptied one wallet exactly.</td></tr>
-            <tr><td>Proof right after deposit</td><td>Its proof was made right after one wallet deposited exactly this amount.</td></tr>
-          </tbody>
-        </table>
-        <p class="note">The <a href="#privacy-meter">send-page privacy meter</a> measures synthetic sends against these forensic rules and a timing analyst. It summarizes trial outcomes; the Trace report above analyses an actual transaction.</p>
-        <h3 id="research">Research behind the rules</h3>
-        <p>The linking rules build on published research into tracing mixers and shielded pools. The same patterns keep giving users away: the same wallet on both sides, an amount that matches a deposit, and a withdrawal made right after one. We adapted those ideas to Solana's pools.</p>
+        <p class="note">The <a href="#privacy-meter">send-page privacy meter</a> tests hypothetical sends against the same forensic approach before you transact; the Trace page analyzes real on-chain transactions.</p>
+        <h3 id="research">Research behind pool forensics</h3>
+        <p>Our approach builds on published academic research into deanonymizing shielded pools and mixers. Across networks, the same behavioral patterns—not broken cryptography—repeatedly give users away when using privacy pools directly.</p>
         <ul class="refs" role="list">
           <li><a href="https://arxiv.org/abs/2005.14051">Blockchain is Watching You: Profiling and Deanonymizing Ethereum Users</a><span>Béres, Seres, Benczúr and Quintyne-Collins, 2020. Profiles users by address reuse, time of day and fees, and links Tornado Cash deposits to withdrawals.</span></li>
-          <li><a href="https://arxiv.org/abs/2201.06811">Tutela: An Open-Source Tool for Assessing User-Privacy on Ethereum and Tornado Cash</a><span>Wu and others, 2022. Five heuristics that expose Tornado Cash users, and each pool's real anonymity set once those transactions are excluded.</span></li>
-          <li><a href="https://arxiv.org/abs/2201.09035">On How Zero-Knowledge Proof Blockchain Mixers Improve, and Worsen User Privacy</a><span>Wang, Chaliasos, Qin, Zhou, Gao, Berrang, Livshits and Gervais, 2023. Shows that advertised anonymity set sizes overstate privacy, with five heuristics that link withdrawers to depositors.</span></li>
-          <li><a href="https://arxiv.org/abs/1712.01210">On the linkability of Zcash transactions</a><span>Quesnelle, 2017. Finds round trips through Zcash's shielded pool, where coins go in and come back out.</span></li>
-          <li><a href="https://arxiv.org/abs/1805.03180">An Empirical Analysis of Anonymity in Zcash</a><span>Kappos, Yousaf, Maller and Meiklejohn, 2018. Shows that usage patterns, not broken cryptography, make most activity around Zcash's shielded pool attributable.</span></li>
+          <li><a href="https://arxiv.org/abs/2201.06811">Tutela: An Open-Source Tool for Assessing User-Privacy on Ethereum and Tornado Cash</a><span>Wu and others, 2022. Heuristics that expose Tornado Cash users and measure each pool's real anonymity set.</span></li>
+          <li><a href="https://arxiv.org/abs/2201.09035">On How Zero-Knowledge Proof Blockchain Mixers Improve, and Worsen User Privacy</a><span>Wang, Chaliasos, Qin, Zhou, Gao, Berrang, Livshits and Gervais, 2023. Shows that advertised anonymity set sizes overstate practical privacy.</span></li>
+          <li><a href="https://arxiv.org/abs/1712.01210">On the linkability of Zcash transactions</a><span>Quesnelle, 2017. Finds round trips through Zcash's shielded pool where coins go in and come straight back out.</span></li>
+          <li><a href="https://arxiv.org/abs/1805.03180">An Empirical Analysis of Anonymity in Zcash</a><span>Kappos, Yousaf, Maller and Meiklejohn, 2018. Shows that usage patterns, not broken cryptography, make most shielded pool activity attributable.</span></li>
         </ul>
-        <h3 id="trace-limits">What a trace cannot tell</h3>
-        <p>Amounts inside notes are hidden, so possible sources can't be filtered by size, and the count is of notes, not people. Notes that were already spent can't be identified, so they stay among the possible sources. Only the last hop is analysed: where money held in the pool first came from is not followed, and the recipient's other activity is not checked yet.</p>
-        <p>A suspected link is an inference, not proof of ownership. Finding no link does not prove anonymity.</p>
-        <a class="button"href="https://darksol.app/trace">Trace a withdrawal <span aria-hidden="true">↗</span></a>
+        <h3 id="trace-limits">Scope and limits</h3>
+        <p>DarkSol's tracing uses public on-chain data only and does not break zero-knowledge cryptography. A match is a forensic inference, not proof of ownership, and an unlinked result does not guarantee anonymity against other data sources.</p>
+        <a class="button" href="https://darksol.app/trace">Trace a withdrawal <span aria-hidden="true">↗</span></a>
       </section>
       <section id="core-concepts" aria-labelledby="concepts-title">
         <h2 id="concepts-title">Core concepts</h2>

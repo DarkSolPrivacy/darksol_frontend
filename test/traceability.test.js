@@ -3,9 +3,9 @@ import { existsSync } from 'node:fs'
 import test from 'node:test'
 import { ENTITY_LOGOS, entityBadgeInfo, entityLogo } from '../src/entity-logos.js'
 import {
-  DISCLOSURES, FALLBACK_EXAMPLES, LIMIT_TEXT, LINK_RULES, POSSIBLE_MAX, amountLead, amountMatches, candidateClues, candidateTiers, clueTiles, depositorOf, entityOf, exampleAmount, exampleLag,
-  formatAmount, formatCount, formatRelationshipAction, formatSpan, groupCandidates, historyBehind, parseSignature, pickExamples, poolName, reasonText, REASON_TITLES, recipientOf,
-  reportEntityHighlights, reportRelationships, signatureOfEvent, slotSpan, traceVerdict,
+  DISCLOSURES, FALLBACK_EXAMPLES, LIMIT_TEXT, LINK_RULES, POSSIBLE_MAX, activitySummary, amountLead, amountMatches, candidateClues, candidateTiers, clueTiles, depositorOf, entityOf, exampleAmount, exampleLag,
+  formatAmount, formatCount, formatRelationshipAction, formatSpan, formatTrailAction, formatTrailTiming, formatTrailWingLabel, groupCandidates, historyBehind, parseAddress, parseSignature, parseTraceTarget, pickExamples, poolName, reasonText, REASON_TITLES, recipientOf,
+  reportEntityHighlights, reportRelationships, signatureOfEvent, slotSpan, traceVerdict, trailEventSpan, walletVerdict,
 } from '../src/traceability.js'
 
 const SIG = '3Hsvq9zsWJdD6dxC6CJR479Dj6BxAhpNMiST31bxeREUv2fV3KDVx1W69C6PA3iGidJTeNjbBcvEbWRfWQJP2zjL'
@@ -78,34 +78,54 @@ test('candidate leaves group by the transaction that created them, across pages'
   assert.deepEqual(first[1].leaves, ['7'], 'the earlier page is not mutated')
 })
 
-test('a same-amount deposit within a minute is the lead, with what makes it stand out', () => {
-  assert.deepEqual(amountLead(report()), { signature: DEP, seconds: 36.800000000000004, alone: true, proofAfter: true })
+test('a same-amount deposit within a minute is the lead, and promotes to strongest when uniquely singled out', () => {
+  assert.deepEqual(amountLead(report()), { signature: DEP, seconds: 36.800000000000004, alone: true, proofAfter: true, strong: true })
   const busy = report()
   busy.observations = busy.observations.map((o) => o.id === 'crowding_withdrawals' ? observation(o.id, 2) : o.id === 'root_lag_leaves' ? observation(o.id, 3) : o)
-  assert.deepEqual([amountLead(busy).alone, amountLead(busy).proofAfter], [false, false])
+  assert.deepEqual([amountLead(busy).alone, amountLead(busy).proofAfter, amountLead(busy).strong], [false, false, false])
+  // Two same-amount deposits inside the same minute stay probable (not uniquely singled out).
+  const crowdedSameAmount = {
+    ...busy,
+    related: [
+      { relation: 'same_amount_deposit', signature: DEP, slot: '452901459', wallet: 'D0' },
+      { relation: 'same_amount_deposit', signature: 'older', slot: '452901450', wallet: 'D1' },
+    ],
+  }
+  assert.equal(amountLead(crowdedSameAmount).strong, false)
+  // One same-amount deposit inside the minute while another was 10 minutes earlier IS strong.
+  const uniqueClose = {
+    ...busy,
+    related: [
+      { relation: 'same_amount_deposit', signature: DEP, slot: '452901459', wallet: 'D0' },
+      { relation: 'same_amount_deposit', signature: 'older', slot: '452900051', wallet: 'D1' },
+    ],
+  }
+  assert.equal(amountLead(uniqueClose).strong, true)
   const late = report()
   late.observations = late.observations.map((o) => o.id === 'nearest_amount_match_slots' ? observation(o.id, 151, o.sources) : o)
   assert.equal(amountLead(late), null, 'more than a minute before is no lead')
   assert.equal(amountLead({ observations: [observation('nearest_amount_match_slots', null)] }), null)
 })
 
-test('the verdict names the strongest candidate, then counts the probable ones, over a large anonymity set', () => {
+test('the verdict names the strongest candidate, including close same-amount matches, then counts probable ones', () => {
   assert.equal(traceVerdict({ linkage: { status: 'deposit', wallet: 'w', withdrawals: [] } }), null)
-  assert.deepEqual(traceVerdict({ ...report(), linkage: { status: 'linked', tier: 'strong', rule: 'exact_deposit', wallet: 'W0' } }),
-    { tone: 'strongest', title: 'One strongest candidate', text: LINK_RULES.exact_deposit })
+  const linked = traceVerdict({ ...report(), linkage: { status: 'linked', tier: 'strong', rule: 'exact_deposit', wallet: 'W0' } })
+  assert.deepEqual([linked.tone, linked.badge, linked.title], ['strongest', 'Exposed', '1 strong candidate'])
+  assert.equal(linked.text, LINK_RULES.exact_deposit)
+  const sameAddr = traceVerdict({ linkage: { status: 'linked', tier: 'strong', rule: 'same_address', wallet: 'W0' } })
+  assert.deepEqual([sameAddr.tone, sameAddr.title], ['strongest', '1 strong candidate'])
   const likely = traceVerdict({ linkage: { status: 'linked', tier: 'likely', rule: 'root_pinned', wallet: 'W0' } })
-  assert.deepEqual(likely, { tone: 'probable', title: 'One probable candidate', text: `${LINK_RULES.root_pinned} Likely, but not proven.` })
-  // The misleading case: ranked among 28,610 wallets, but a 1 SOL deposit landed 37 s before.
-  const misleading = traceVerdict(report(ranked))
-  assert.deepEqual([misleading.tone, misleading.title], ['probable', '4 probable candidates'])
-  assert.match(misleading.text, /^A deposit of the same amount landed 37 s before it\./)
-  // Two wallets holding exactly the amount: neither is named, both are probable.
+  assert.deepEqual([likely.tone, likely.badge, likely.title], ['probable', 'Likely exposed', '1 probable candidate'])
+  // A 1 SOL deposit 37 s before, alone in that minute with proof built right after: promoted to strongest!
+  const closeHit = traceVerdict(report(ranked))
+  assert.deepEqual([closeHit.tone, closeHit.badge, closeHit.title], ['strongest', 'Exposed', '1 strong candidate'])
+  // Two wallets holding exactly the amount with no close timing: probable.
   assert.equal(traceVerdict({ linkage: ranked }).title, '2 probable candidates')
   const plain = { status: 'ranked', candidates: 28610, top: [{ wallet: 'W3', lastDeposit: { signature: 'old3', slot: '1' } }] }
   assert.deepEqual([traceVerdict({ linkage: plain }).tone, traceVerdict({ linkage: plain }).title], ['hidden', 'Hidden among 28,610 wallets'])
-  assert.equal(traceVerdict({ linkage: { status: 'unexplained', candidates: 0 } }).title, 'No single wallet could have paid for it')
+  assert.equal(traceVerdict({ linkage: { status: 'unexplained', candidates: 0 } }).title, 'Unlinked to any single depositor')
   assert.equal(traceVerdict({ linkage: { status: 'not_computed' } }).tone, 'pending')
-  assert.equal(traceVerdict(report(null)).tone, 'probable', 'the lead holds without a linker')
+  assert.equal(traceVerdict(report(null)).tone, 'strongest', 'the strong close lead holds without a linker')
   assert.equal(traceVerdict({ observations: [] }), null)
 })
 
@@ -118,10 +138,12 @@ test('a withdrawal the stored history has not reached is fresh or waiting, not m
     linkage: { status: 'not_computed' },
   })
   assert.deepEqual(historyBehind(behind(landed), landed + 180), { transactions: 4, age: 180, fresh: true })
-  assert.deepEqual(traceVerdict(behind(landed), landed + 180),
-    { tone: 'pending', title: 'Fresh withdrawal, still being processed', text: 'It landed 3 min ago, and the pool history is still being replayed up to it. Check back in a few minutes.' })
-  assert.deepEqual([traceVerdict(behind(landed), landed + 3600).title, traceVerdict(behind(landed), landed + 3600).text],
-    ['Not traced yet', 'The stored pool history stops about 4 transactions before this withdrawal. It can be traced once that history is filled in.'])
+  const freshVerdict = traceVerdict(behind(landed), landed + 180)
+  assert.deepEqual([freshVerdict.tone, freshVerdict.title], ['pending', 'Still indexing'])
+  assert.match(freshVerdict.text, /3 min ago/)
+  const staleVerdict = traceVerdict(behind(landed), landed + 3600)
+  assert.deepEqual([staleVerdict.tone, staleVerdict.title], ['pending', 'Not traced yet'])
+  assert.match(staleVerdict.text, /4 transactions before/)
   assert.equal(historyBehind(behind(null)).fresh, false, 'no block time (an older backend) never claims fresh')
   const replayOnly = behind(landed)
   replayOnly.coverage.eventHistory.contiguousLeaves = '97500'
@@ -129,7 +151,7 @@ test('a withdrawal the stored history has not reached is fresh or waiting, not m
   const reached = behind(landed)
   reached.coverage = { eventHistory: { requiredLeaves: '97488', contiguousLeaves: '97492' }, rootReconstruction: { replayedLeaves: '97492' } }
   assert.equal(historyBehind(reached), null)
-  assert.equal(traceVerdict(reached).title, 'No candidates yet')
+  assert.equal(traceVerdict(reached).title, 'Processing candidates')
   assert.equal(historyBehind({ ...behind(landed), status: 'ready' }), null)
 })
 
@@ -144,17 +166,19 @@ test('clue tiles flag what gives the withdrawal away', () => {
   assert.deepEqual(clueTiles({ observations: rare }).map(({ id, flag }) => [id, flag]), [['matching', true], ['size', true]])
 })
 
-test('candidates sort into strongest, probable and possible, the deposit seconds before first', () => {
+test('candidates sort into strongest, probable and possible, promoting a unique close same-amount deposit to strongest', () => {
   const tiers = candidateTiers(report(ranked))
-  assert.deepEqual(tiers.probable.map(({ signature, wallet, clues, lead }) => [signature, wallet, clues, lead]), [
+  assert.deepEqual(tiers.strongest.map(({ signature, wallet, clues, lead }) => [signature, wallet, clues, lead]), [
     [DEP, null, ['Same-amount deposit'], true],
+  ])
+  assert.deepEqual(tiers.probable.map(({ signature, wallet, clues, lead }) => [signature, wallet, clues, lead]), [
     ['older', null, ['Same-amount deposit'], false],
     ['old1', 'W1', ['Exact balance', 'Same-amount deposit'], false],
     ['old2', 'W2', ['Exact balance'], false],
   ])
-  assert.deepEqual([tiers.strongest, tiers.possible, tiers.unlisted], [[], [], 0])
-  assert.equal(formatSpan(tiers.probable[0].seconds), '37 s')
-  assert.equal(tiers.probable[1].seconds, null, 'a match outside the loaded page has no known time')
+  assert.deepEqual([tiers.possible, tiers.unlisted], [[], 0])
+  assert.equal(formatSpan(tiers.strongest[0].seconds), '37 s')
+  assert.equal(tiers.probable[0].seconds, null, 'a match outside the loaded page has no known time')
   // Strongest: the wallet's last deposit is the same-amount one, so they are one row.
   const named = candidateTiers(report({ status: 'linked', tier: 'strong', rule: 'exact_balance', wallet: 'W0',
     top: [{ wallet: 'W0', match: true, lastDeposit: { signature: DEP, slot: '452901459' } }, ...ranked.top] }))
@@ -162,10 +186,10 @@ test('candidates sort into strongest, probable and possible, the deposit seconds
   assert.deepEqual(named.probable.map(({ signature }) => signature), ['older', 'old1', 'old2'])
   // A backend that names a wallet without listing it still shows it.
   assert.equal(candidateTiers({ linkage: { status: 'linked', tier: 'strong', rule: 'same_address', wallet: 'W9', top: [] } }).strongest[0].wallet, 'W9')
-  // Seven wallets with a clue narrow nothing down: only the timed lead stays probable.
+  // Seven wallets with a clue narrow nothing down: only the strong close lead stays in strongest, the rest move to possible.
   const crowd = { status: 'ranked', candidates: 900, top: Array.from({ length: 7 }, (_, i) => ({ wallet: `C${i}`, exact: true, lastDeposit: { signature: `c${i}`, slot: '1' } })) }
   const crowded = candidateTiers(report(crowd))
-  assert.deepEqual([crowded.probable.map(({ signature }) => signature), crowded.possible.length], [[DEP], 8])
+  assert.deepEqual([crowded.strongest.map(({ signature }) => signature), crowded.probable.length, crowded.possible.length], [[DEP], 0, 8])
   // Possible stops at POSSIBLE_MAX and counts the rest.
   const many = { status: 'ranked', candidates: 9000, top: Array.from({ length: 40 }, (_, i) => ({ wallet: `P${i}`, lastDeposit: { signature: `p${i}`, slot: '1' } })) }
   const capped = candidateTiers({ linkage: many })
@@ -176,8 +200,26 @@ test('candidates sort into strongest, probable and possible, the deposit seconds
     { relation: 'same_amount_deposit', signature: DEP, slot: '452901459', wallet: 'D0' },
     { relation: 'same_amount_deposit', signature: 'older', slot: '452900051', wallet: 'D1' },
   ] }
-  assert.deepEqual(candidateTiers(related).probable.slice(0, 2).map(({ wallet, seconds }) => [wallet, formatSpan(seconds)]), [['D0', '37 s'], ['D1', '10 min']])
+  const relatedTiers = candidateTiers(related)
+  assert.deepEqual([[relatedTiers.strongest[0].wallet, formatSpan(relatedTiers.strongest[0].seconds)], [relatedTiers.probable[0].wallet, formatSpan(relatedTiers.probable[0].seconds)]], [['D0', '37 s'], ['D1', '10 min']])
   assert.deepEqual([depositorOf(related, 'older'), depositorOf(related, 'old2'), depositorOf(related, 'swap'), depositorOf(report(), DEP)], ['D1', 'W2', null, null])
+})
+
+test('trail helpers format spans, actions, timing, and activity summary cleanly', () => {
+  assert.equal(trailEventSpan({ slot: '100', blockTime: '1000' }, '120', '1051'), 51)
+  assert.equal(trailEventSpan({ slot: '100', blockTime: null }, '125', null), 10)
+  assert.equal(formatTrailAction({ direction: 'in', asset: 'USDC', amount: '31000000', entity: { category: 'exchange' } }), 'Received 31 USDC')
+  assert.equal(formatTrailAction({ direction: 'out', asset: 'SOL', amount: '1500000000', entity: { category: 'casino' } }), 'Sent 1.5 SOL')
+  assert.equal(formatTrailAction({ direction: 'via', asset: null, amount: null, entity: { category: 'dex' } }), 'DEX swap')
+  assert.equal(formatTrailAction({ direction: 'via', asset: null, amount: null, entity: { category: 'bridge' } }), 'Bridge transfer')
+  assert.equal(formatTrailWingLabel({ direction: 'in', asset: 'SOL', amount: '7397964300', entity: { category: 'exchange' } }, 'before'), 'Exchange funding')
+  assert.equal(formatTrailWingLabel({ direction: 'in', asset: 'SOL', amount: '7397964300', entity: { category: 'exchange' } }, 'after'), 'Exchange activity')
+  assert.equal(formatTrailWingLabel({ direction: 'out', asset: 'SOL', amount: '1500000000', entity: { category: 'casino' } }, 'after'), 'Sent to casino')
+  assert.equal(formatTrailWingLabel({ direction: 'via', asset: null, amount: null, entity: { category: 'dex' } }, 'after'), 'DEX swap')
+  assert.equal(formatTrailTiming(51, 'before_deposit'), '51 s before')
+  assert.equal(formatTrailTiming(29, 'after_withdrawal'), '29 s after')
+  assert.equal(activitySummary(report(), 12), '1 deposit · 0 withdrawals in 1 min')
+  assert.equal(activitySummary({ observations: [] }, 12), '12 recent txs')
 })
 
 test('candidate clues and amounts in the pool asset', () => {
@@ -290,4 +332,82 @@ test('entity attribution badges resolve known brands and fall back safely when e
     assert.ok(REASON_TITLES[code], `${code} has a title`)
     assert.ok(LIMIT_TEXT[code], `${code} has explanation text`)
   }
+})
+
+test('parseAddress, parseTraceTarget, and walletVerdict handle Solana addresses, explorer links, and exposure summaries', () => {
+  const WALLET = '67tKK4MR73bQozygqME6nq5vJvDjEFS6STVBLWJqf8g9'
+  assert.equal(parseAddress(WALLET), WALLET)
+  assert.equal(parseAddress(`https://solscan.io/account/${WALLET}?cluster=mainnet`), WALLET)
+  assert.equal(parseAddress(`https://explorer.solana.com/address/${WALLET}`), WALLET)
+  assert.equal(parseAddress(SIG), null)
+  assert.equal(parseAddress('not-a-wallet'), null)
+
+  assert.deepEqual(parseTraceTarget(SIG), { kind: 'tx', value: SIG })
+  assert.deepEqual(parseTraceTarget(`https://solscan.io/tx/${SIG}`), { kind: 'tx', value: SIG })
+  assert.deepEqual(parseTraceTarget(WALLET), { kind: 'wallet', value: WALLET })
+  assert.deepEqual(parseTraceTarget(`https://solscan.io/account/${WALLET}`), { kind: 'wallet', value: WALLET })
+  assert.equal(parseTraceTarget('garbage'), null)
+
+  assert.deepEqual(walletVerdict({ summary: { total: 7, exposed: 7, probable: 0, unlinked: 0, pending: 0 } }), {
+    tone: 'strongest', badge: 'Exposed', title: '7 exposed pool transfers',
+  })
+  assert.deepEqual(walletVerdict({ summary: { total: 5, exposed: 2, probable: 1, unlinked: 2, pending: 0 } }), {
+    tone: 'strongest', badge: 'Exposed', title: '2 of 5 pool transfers exposed',
+  })
+  assert.deepEqual(walletVerdict({ summary: { total: 1, exposed: 1, probable: 0, unlinked: 0, pending: 0 } }), {
+    tone: 'strongest', badge: 'Exposed', title: '1 exposed pool transfer',
+  })
+  assert.deepEqual(walletVerdict({ summary: { total: 3, exposed: 0, probable: 2, unlinked: 1, pending: 0 } }), {
+    tone: 'probable', badge: 'Likely exposed', title: '2 of 3 transfers likely exposed',
+  })
+  assert.deepEqual(walletVerdict({ summary: { total: 3, exposed: 0, probable: 0, unlinked: 3, pending: 0 } }), {
+    tone: 'hidden', badge: 'Unlinked', title: 'No exposed links across 3 pool transfers',
+  })
+  assert.deepEqual(walletVerdict({ summary: { total: 0, exposed: 0, probable: 0, unlinked: 0, pending: 0 } }), {
+    tone: 'neutral', badge: 'No activity', title: 'No privacy pool activity found',
+  })
+})
+
+test('uncorroborated legacy same_address links yield to a close same-amount sender or unlinked status', () => {
+  const realSender = '9FYoqZrtEMKHtdTgW5swiwhLmUydd6fqgzMZkeAmWjW6'
+  const recipient = '6dyGd4zexHKrBX5sCEHf2DxjjadtTTPHmWaXCLBLMFt7'
+  const staleReport = {
+    ...report({
+      status: 'linked',
+      tier: 'strong',
+      rule: 'same_address',
+      wallet: recipient,
+      candidates: 39099,
+      top: [
+        { wallet: recipient, exact: false, match: false, pair: false, pinned: false, lastDeposit: { signature: 'old', slot: '440000000' } },
+        { wallet: realSender, exact: false, match: true, pair: false, pinned: false, lastDeposit: { signature: DEP, slot: '452901513' } },
+      ],
+    }),
+    related: [{ relation: 'same_amount_deposit', signature: DEP, slot: '452901513', wallet: realSender }],
+  }
+  const verdict = traceVerdict(staleReport)
+  assert.equal(verdict.tone, 'strongest')
+  assert.equal(verdict.candidate.wallet, realSender)
+  assert.equal(verdict.candidate.signature, DEP)
+
+  // With no close lead and >6 clued candidates, stale same_address becomes unlinked instead of blaming recipient.
+  const unlinkedStale = {
+    target: { protocol: 'privacycash', slot: '452901551' },
+    observations: [],
+    related: [],
+    linkage: {
+      status: 'linked',
+      tier: 'strong',
+      rule: 'same_address',
+      wallet: recipient,
+      candidates: 4905,
+      top: [
+        { wallet: recipient, exact: false, match: false, pair: false, pinned: false, lastDeposit: { signature: 'old', slot: '440000000' } },
+        ...Array.from({ length: 7 }, (_, i) => ({ wallet: `w${i}`, exact: true, match: true, lastDeposit: { signature: `d${i}`, slot: '410000000' } })),
+      ],
+    },
+  }
+  const hiddenVerdict = traceVerdict(unlinkedStale)
+  assert.equal(hiddenVerdict.tone, 'hidden')
+  assert.equal(hiddenVerdict.badge, 'Unlinked')
 })

@@ -37,11 +37,10 @@ Using a single privacy pool blindly risks getting traced if that pool is too sma
 
 ## How privacy is measured
 
-- The send-page privacy meter replays hypothetical sends against recorded pool history and tries to trace them with DarkSol's own forensic rules plus a timing analyst: 300 trials per scenario over up to 90 days of history. The score is 100 × (1 − traced / completed trials), shown as one to five bars; four or five bars count as private. It moves no funds and broadcasts nothing.
-- The score measures resistance to DarkSol's current attacks on historical public data. It is an estimate, not a mathematical guarantee of anonymity.
-- The red team indexes every deposit, withdrawal, and note in the Privacy Cash and Cloak pools, and rebuilds each pool from its first note, checked against on-chain proofs and the live pool account.
-- Linking rules it checks: withdrawal signed by the depositor's own wallet; money paid back to the depositing wallet; only one wallet had enough left in the pool; the withdrawal emptied one wallet exactly; a unique matching amount; a pair of withdrawals that together emptied one wallet; a proof made right after a same-amount deposit.
-- Stated limits: amounts inside notes are hidden; spent notes cannot be identified; only the last hop is analysed. A suspected link is an inference, not proof of ownership, and finding no link does not prove anonymity.
+- The send-page privacy meter replays hypothetical sends against recorded pool history and tests whether DarkSol's forensic model can trace them: 300 trials per scenario over up to 90 days of history. The score is 100 × (1 − traced / completed trials), shown as one to five bars; four or five bars count as private. It moves no funds and broadcasts nothing.
+- The score measures resistance to DarkSol's current forensic model on historical public data. It is an estimate, not a mathematical guarantee of anonymity.
+- The Trace tool indexes public deposits and withdrawals across supported Solana privacy pools, correlates timing, amounts, and pool activity to rank likely depositor wallets, and checks adjacent transactions for known exchanges, casinos, bridges, and DEXs.
+- Scope: uses public Solana data only and does not break zero-knowledge cryptography. A suspected link is a forensic inference, not proof of ownership, and finding no link does not guarantee anonymity.
 
 ## Fees
 
