@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { captureWithdrawal } from '../protocols/privacycash/browser.js'
-import { scheduleWithdrawal, scheduledStatus } from '../src/scheduled-send.js'
+import { MAX_SCHEDULED_MINUTES, scheduleWithdrawal, scheduledStatus } from '../src/scheduled-send.js'
+import { sampleJitteredWaitSeconds, scheduledReadyAt } from '../src/send-settings.js'
 
 // Stands in for privacycash/dist/withdraw.js: other SDK reads pass through,
 // the relayer POST is where the proof leaves the browser.
@@ -44,4 +45,24 @@ test('scheduler requests carry the payload and deadline only, without credential
   assert.deepEqual(Object.keys(init.headers), ['Content-Type'])
   assert.deepEqual(await scheduledStatus('missing'), { status: 'unknown' })
   assert.ok(calls.every(({ init }) => init.credentials === 'omit'))
+  // Server-relayed pre-proven withdrawals must never exceed Privacy Cash's 30-min root_history window.
+  await assert.rejects(scheduleWithdrawal({ recipient: 'x' }, MAX_SCHEDULED_MINUTES + 1), /within 30 minutes/)
+  await assert.rejects(scheduleWithdrawal({ recipient: 'x' }, 0), /within 30 minutes/)
+})
+
+test('dynamic pending payments apply cryptographic ±10% jitter clamped to [5 min, 24 h]', () => {
+  assert.equal(sampleJitteredWaitSeconds(0), 0)
+  assert.equal(sampleJitteredWaitSeconds(2_700, () => 0), 2_430)
+  assert.equal(sampleJitteredWaitSeconds(2_700, () => 0.5), 2_700)
+  assert.equal(sampleJitteredWaitSeconds(2_700, () => 1), 2_970)
+  // Floor at 5 min (300 s) and cap at 24 h (86,400 s).
+  assert.equal(sampleJitteredWaitSeconds(300, () => 0), 300)
+  assert.equal(sampleJitteredWaitSeconds(120, () => 0), 300)
+  assert.equal(sampleJitteredWaitSeconds(86_400, () => 0), 77_760)
+  assert.equal(sampleJitteredWaitSeconds(86_400, () => 1), 86_400)
+  // Real Web Crypto draws vary across the jitter window and stay within bounds.
+  const createdAt = 1_800_000_000_000
+  const draws = Array.from({ length: 40 }, () => scheduledReadyAt(createdAt, 3_600))
+  assert.ok(draws.every(({ waitSeconds, readyAt }) => waitSeconds >= 3_240 && waitSeconds <= 3_960 && readyAt === createdAt + waitSeconds * 1000))
+  assert.ok(new Set(draws.map(({ waitSeconds }) => waitSeconds)).size > 15)
 })

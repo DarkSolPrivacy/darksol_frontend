@@ -6,12 +6,19 @@ const API = '/api/scheduled-withdrawals'
 const KEY = 'darksol-scheduled-send'
 const PRIVATE = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }
 
+// Server-relayed pre-proven withdrawals must stay within Privacy Cash's
+// root_history[100] safety window (30 minutes). Longer dynamic waits use the
+// browser pending-payment (`later`) flow, proving and sending at `readyAt`.
+export const MAX_SCHEDULED_MINUTES = 30
 export const DELAY_MINUTES = [10, 20, 30]
 
 export async function scheduleWithdrawal(params, minutes) {
+  if (!(typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 && minutes <= MAX_SCHEDULED_MINUTES)) {
+    throw new Error(`Scheduled delivery must be within ${MAX_SCHEDULED_MINUTES} minutes`)
+  }
   const response = await fetch(API, {
     ...PRIVATE, method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ params, deadline: Date.now() + minutes * 60_000 }),
+    body: JSON.stringify({ params, deadline: Date.now() + Math.round(minutes * 60_000) }),
   })
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(result.error || 'Scheduling failed')

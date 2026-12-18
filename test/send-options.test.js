@@ -2,7 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { withdrawalFor } from '../protocols/shared/units.js'
 import { withdrawalFee } from '../protocols/privacycash/browser.js'
-import { DEFAULT_SETTINGS, MIN_SENDS, allWeak, bucketFor, effectiveSettings, measuredPrivacy, meterLevel, poolFee, popularDeposit, sendOptions, shieldMoreOffer, simulationRequest, weakOffer, withSimulation } from '../src/send-options.js'
+import {
+  DEFAULT_SETTINGS, MIN_SENDS, allWeak, bucketFor, cellWaitSeconds, effectiveSettings, formatJitterSpread, formatWaitDuration,
+  jitterTooltip, jitterWindowSeconds, measuredPrivacy, meterLevel, parseWaitSeconds, poolFee, popularDeposit, sendOptions,
+  shieldMoreOffer, simulationRequest, weakOffer, withSimulation,
+} from '../src/send-options.js'
 
 const USDC = (value) => BigInt(Math.round(value * 1e6))
 const prices = { USDC: 1, USDT: 1, SOL: 100 }
@@ -330,7 +334,7 @@ test('the simulation replaces its pools\' cells for the amount\'s bucket, and ke
   assert.equal(sendOptions({ quote: alone, asset: 'USDC', raw: USDC(19.28), prices, shielded: { privacycash: USDC(50) } }).suggested.id, 'privacycash:balance:now')
 })
 
-test('options use a simulated cell for this exact amount, and never offer its 30 min wait', () => {
+test('options use simulated cells for this exact amount, including dynamic short waits like 30m', () => {
   const before = options(19.28).options.find((option) => option.id === 'privacycash:later:6h')
   assert.equal(before.score, 50)
   assert.equal(before.simulated, undefined)
@@ -339,13 +343,86 @@ test('options use a simulated cell for this exact amount, and never offer its 30
   assert.equal(after.score, 99)
   assert.equal(after.sends, 300)
   assert.deepEqual(after.simulated, { days: 90, samples: 300 })
-  assert.ok(!result.options.some((option) => option.wait === '30m'))
+  const short = result.options.find((option) => option.id === 'privacycash:later:30m')
+  assert.ok(short)
+  assert.equal(short.waitSeconds, 1_800)
+  assert.equal(short.level, 3)
   // The simulation measured no day's wait for this amount; Umbra v2 still reads the quote.
   assert.ok(!result.options.some((option) => option.id === 'privacycash:later:24h'))
   assert.equal(result.options.find((option) => option.id === 'umbrav2:now:now').simulated, undefined)
   assert.equal(result.suggested.id, 'privacycash:later:6h')
   assert.deepEqual(measuredPrivacy({ quote: withSimulation(quote, sim, '10-100'), protocol: 'privacycash', asset: 'USDC', raw: USDC(19.28), prices, kind: 'balance' }),
     { score: 100, sends: 300, simulated: { days: 90, samples: 300 }, bucket: '10-100', level: 5 })
+})
+
+test('dynamic optimal waits (3/5, 4/5, 5/5) rank across arbitrary waitSeconds, respect 1 h maxWait, and format cleanly', () => {
+  const dynamicSim = {
+    asset: 'SOL', model: 'privacy-sim/3', days: 90, samples: 300,
+    pools: {
+      privacycash: {
+        amountMode: 'gross',
+        cells: [
+          { ...simCell('exact', 'now', 300, 290), waitSeconds: 0 },
+          { ...simCell('exact', '20m', 300, 120), waitSeconds: 1_200 },   // 60 -> 3/5
+          { ...simCell('exact', '45m', 300, 60), waitSeconds: 2_700 },    // 80 -> 4/5
+          { ...simCell('exact', '1.5h', 300, 15), waitSeconds: 5_400 },   // 95 -> 5/5
+          { ...simCell('keep', 'now', 300, 270), waitSeconds: 0, deposit: String(2_000_000_000n) },
+          { ...simCell('keep', '10m', 300, 30), waitSeconds: 600, deposit: String(2_000_000_000n) }, // 90 -> 5/5
+          { ...simCell('balance', 'now', 300, 0), waitSeconds: 0 },
+        ],
+      },
+    },
+  }
+  const merged = withSimulation(null, dynamicSim, 'exact')
+  const raw = 1_000_000_000n // 1 SOL
+  const plain = sendOptions({ quote: merged, asset: 'SOL', raw, prices, topUp: false })
+  assert.deepEqual(plain.options.map((option) => [option.wait, option.waitSeconds, option.level]),
+    [['1.5h', 5_400, 5], ['45m', 2_700, 4], ['20m', 1_200, 3], ['now', 0, 1]])
+  assert.equal(plain.suggested.id, 'privacycash:later:1.5h')
+  assert.equal(plain.fastest.id, 'privacycash:later:45m')
+
+  // Custom maxWait: 1 h hides 1.5h (5/5) and suggests 45m (4/5).
+  const oneHour = sendOptions({ quote: merged, asset: 'SOL', raw, prices, topUp: false, settings: { ...DEFAULT_SETTINGS, mode: 'custom', maxWait: '1h' } })
+  assert.ok(oneHour.options.every((option) => option.waitSeconds <= 3_600))
+  assert.equal(oneHour.suggested.id, 'privacycash:later:45m')
+  // ShieldMore finds the faster 10m 5/5 keep option within 1 h.
+  const oneHourMore = sendOptions({ quote: merged, asset: 'SOL', raw, prices, topUp: true, settings: { ...DEFAULT_SETTINGS, mode: 'custom', maxWait: '1h' } })
+  const offer = shieldMoreOffer(oneHour, oneHourMore)
+  assert.equal(offer.id, 'privacycash:later:10m')
+  assert.equal(offer.waitSeconds, 600)
+  assert.equal(offer.level, 5)
+
+  // Arbitrary waitSeconds not in WAITS table also work seamlessly.
+  const custom = withSimulation(null, {
+    asset: 'SOL', model: 'privacy-sim/3', days: 90, samples: 300,
+    pools: { privacycash: { amountMode: 'gross', cells: [
+      { ...simCell('exact', 'now', 300, 300), waitSeconds: 0 },
+      { ...simCell('exact', 'custom', 300, 15), waitSeconds: 4_200 },
+    ] } },
+  }, 'exact')
+  const customRes = sendOptions({ quote: custom, asset: 'SOL', raw, prices, topUp: false })
+  assert.equal(customRes.suggested.waitSeconds, 4_200)
+
+  // Wait formatting, parsing, and jitter window helpers.
+  assert.equal(formatWaitDuration(0), 'Now')
+  assert.equal(formatWaitDuration(1_200), '~20 min')
+  assert.equal(formatWaitDuration(2_700), '~45 min')
+  assert.equal(formatWaitDuration(5_400), '~1 h 30 m')
+  assert.equal(formatWaitDuration(18_000), '~5 h')
+  assert.equal(formatJitterSpread(0), '')
+  assert.equal(formatJitterSpread(600), '±1 m')
+  assert.equal(formatJitterSpread(2_700), '±5 m')
+  assert.equal(formatJitterSpread(5_400), '±9 m')
+  assert.equal(formatJitterSpread(43_200), '±1 h 12 m')
+  assert.equal(formatJitterSpread(86_400), '21 h 36 m–24 h')
+  assert.match(jitterTooltip(2_700), /±10%/)
+  assert.deepEqual(jitterWindowSeconds(600), { min: 540, max: 660 })
+  assert.deepEqual(jitterWindowSeconds(180), { min: 300, max: 300 })
+  assert.deepEqual(jitterWindowSeconds(86_400), { min: 77_760, max: 86_400 })
+  assert.equal(parseWaitSeconds('1.5h'), 5_400)
+  assert.equal(parseWaitSeconds('2d'), null)
+  assert.equal(cellWaitSeconds({ wait: 'now', waitSeconds: 60 }), 0)
+  assert.equal(cellWaitSeconds({ wait: '45m', waitSeconds: 2_700 }), 2_700)
 })
 
 test('28 → 30 and 90 → 100 suggest the measured remainder within a six-hour limit', () => {

@@ -11,8 +11,8 @@ import PoolPrivacy, { NearCiPrivacy, loadNearCiStats } from './pool-privacy.jsx'
 import { PRIVACY_POOLS } from './pool-privacy.js'
 import ProblemRing from './problem-ring.jsx'
 import { dropCampaignTags, recordPageView } from './page-views.js'
-import { failureReason, track } from './product-events.js'
-import { noWalletLinks, useWalletSession } from './wallet-session.js'
+import { failureReason, markCohortSent, sessionCohort, syncNoTrackPreference, track } from './product-events.js'
+import { noWalletLinks, reportSessionStarted, useWalletSession } from './wallet-session.js'
 import { sanitizeAmount, sanitizeSolanaAddress, validateTransfer } from './transfer-validation.js'
 import { swapEligibility } from './swap-routes.js'
 import { usdText, useUsdPrices } from './token-price.js'
@@ -24,10 +24,10 @@ import { TOKEN_DECIMALS, withdrawalFor } from '../protocols/shared/units.js'
 import { NO_SOL_MESSAGE, explainFailure } from '../protocols/shared/network.js'
 import { loadBrowserAdapter } from '../protocols/browser.js'
 import { cancelScheduled, loadScheduled, saveScheduled, scheduledStatus } from './scheduled-send.js'
-import { CONFIDENTIAL_POOLS, allWeak, bucketFor, measuredPrivacy, sendOptions, shieldMoreOffer, simulationRequest, weakOffer, withSimulation } from './send-options.js'
+import { CONFIDENTIAL_POOLS, allWeak, bucketFor, formatWaitDuration, measuredPrivacy, sendOptions, shieldMoreOffer, simulationRequest, weakOffer, withSimulation } from './send-options.js'
 import { useSimulation } from './use-privacy-analysis.js'
 import { START, awaitsWallet, nextProgress } from './send-progress.js'
-import { claimNewVisitorCount, isNewVisitor, loadPending, loadSettings, markVisited, savePending, saveSettings } from './send-settings.js'
+import { claimNewVisitorCount, isNewVisitor, loadPending, loadSettings, markVisited, savePending, saveSettings, scheduledReadyAt } from './send-settings.js'
 import { preloadRoute } from './preload.js'
 import { MeasuredSummary, PendingPayments, PrivateHint, PrivateOptions, SendSettings, ShieldMore, tokenText } from './private-options.jsx'
 import { shieldPoolList } from './shield-pools.js'
@@ -54,6 +54,16 @@ const poolLabel = (id) => POOLS.find((pool) => pool.id === id)?.name ?? PROTOCOL
 // The last shielded reading per wallet address, shared by the wallet panel and
 // the send form, so either shows it at once while a fresh read runs underneath.
 const shieldedCache = new Map()
+
+const optionModeOf = (option) => option.kind === 'later' ? 'later' : option.kind === 'balance' ? 'use' : option.kept > 0n ? 'keep' : 'standard'
+const optionWaitOf = (option) => {
+  if (option.kind === 'balance') return 'balance'
+  if (['now', '6h', '12h', '24h'].includes(option.wait)) return option.wait
+  const s = Number(option.waitSeconds)
+  if (!Number.isFinite(s) || s <= 0) return 'now'
+  return s <= 21_600 ? '6h' : s <= 43_200 ? '12h' : '24h'
+}
+const SESSION_PAGE = { home: 'home', analytics: 'analytics', payments: 'payment_links', checkout: 'pay', trace: 'trace' }
 
 // Each pool's shielded balance for `wallet`: { state: loading | ready | locked |
 // error, balances, spendable }, per pool id. Locked means the pool needs a
@@ -106,6 +116,7 @@ function useShieldedPools(wallet, active = true, ids = SHIELDED_POOL_IDS) {
   const reveal = async () => {
     const { signal } = scan.current
     const closed = ids.filter((item) => ['locked', 'error'].includes(pools[item]?.state))
+    if (closed.length) track('send_action', { action: 'shielded_balance_revealed', cohort: sessionCohort().cohort })
     for (const id of closed) settle(id, signal, { state: 'loading' })
     for (const id of closed) {
       const adapter = await loadBrowserAdapter(id).catch(() => null)
@@ -687,6 +698,10 @@ function PrivacyHome({ walletSession, settings }) {
   const plannedDestinationAsset = isBridge ? asset : destinationAsset
 
   useEffect(() => {
+    if (totalRaw > 0n) track('amount_entered', { where: 'send', cohort: sessionCohort().cohort }, { once: true })
+  }, [totalRaw])
+
+  useEffect(() => {
     setReceipt(null); setSendError(''); setSendStatus(''); setSendAttempted(false)
   }, [wallet])
 
@@ -848,6 +863,7 @@ function PrivacyHome({ walletSession, settings }) {
   }
 
   function addReceiver() {
+    track('send_action', { action: 'multi_recipient', cohort: sessionCohort().cohort })
     splitEvenly(receiverCount + 1)
     setRecipientAddresses((current) => [...current, ''])
   }
@@ -954,7 +970,7 @@ function PrivacyHome({ walletSession, settings }) {
       return setSendError('This recommended route is not enabled for browser execution yet')
     }
     if (scheduledBlocks) return setSendError('Finish or dismiss the delayed delivery above first.')
-    const stats = { kind, mode: actionMode, protocol: recommended?.protocol }
+    const stats = { kind, mode: actionMode, protocol: recommended?.protocol, wait: payingShielded ? 'balance' : 'now', cohort: sessionCohort().cohort }
     track('send_started', stats)
     setSending(true)
     try {
@@ -993,6 +1009,7 @@ function PrivacyHome({ walletSession, settings }) {
       if (keeping || shieldOnly || payingShielded || kind === 'swap' || gas.units) { shieldedCache.delete(wallet.address); shielded.refresh() }
       setReceipt({ ...result, kept: keeping ? `${rawTokenText(keepRaw, asset)} ${asset}` : null, shielded: shieldOnly ? `${rawTokenText(totalRaw, asset)} ${asset}` : null }); setSendStatus(shieldOnly ? 'Shielded' : 'Sent')
       clearSentAmounts()
+      markCohortSent()
       track('send_completed', { ...stats, recipients: kind === 'send' && !shieldOnly && receiverCount > 1 ? 'many' : 'one' })
     } catch (transferError) {
       track('send_failed', { ...stats, stage: payingShielded || transferError?.receipt?.depositSignature ? 'withdrawal' : 'deposit', reason: failureReason(transferError) })
@@ -1011,7 +1028,7 @@ function PrivacyHome({ walletSession, settings }) {
     setReceipt(null)
     if (!wallet) return connectWallet()
     if (!activeValidation.valid) return setSendError(activeValidation.error)
-    const stats = { kind: 'send', mode: option.kind === 'later' ? 'later' : option.kind === 'balance' ? 'use' : option.kept > 0n ? 'keep' : 'standard', protocol: option.protocol }
+    const stats = { kind: 'send', mode: optionModeOf(option), protocol: option.protocol, wait: optionWaitOf(option), cohort: sessionCohort().cohort }
     const recipients = transferValidation.rows.length > 1 ? 'many' : 'one'
     track('send_started', stats)
     setSending(true)
@@ -1022,15 +1039,18 @@ function PrivacyHome({ walletSession, settings }) {
       if (option.kind === 'later') {
         const result = await execute({ kind: 'send', provider: wallet.provider, asset, recipients: [], totalBaseUnits: option.deposit, source: 'wallet', onStatus: reportStatus })
         const created = Date.now()
+        const { waitSeconds, readyAt } = scheduledReadyAt(created, option.waitSeconds)
         // `exact`: a suggested top-up, whose fee comes out of what stays shielded.
         const item = { id: crypto.randomUUID(), protocol: option.protocol, asset, recipient: rows[0].address.sanitized, baseUnits: String(activeValidation.total.baseUnits),
           recipients: rows.map((row) => ({ address: row.address.sanitized, baseUnits: String(row.amount.baseUnits) })), ...(option.exact && { exact: true }),
-          deposit: String(option.deposit), depositSignature: result.depositSignature, owner: wallet.address, createdAt: created, readyAt: created + option.waitSeconds * 1000 }
+          deposit: String(option.deposit), depositSignature: result.depositSignature, owner: wallet.address, createdAt: created,
+          targetWaitSeconds: option.waitSeconds, waitSeconds, readyAt }
         setPending((items) => [...items, item])
         if (settings.remind && typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {})
         shieldedCache.delete(wallet.address); shielded.refresh()
         setReceipt({ ...result, pending: item }); setSendStatus('')
         clearSentAmounts()
+        markCohortSent()
         track('send_completed', { ...stats, recipients })
         return
       }
@@ -1050,6 +1070,7 @@ function PrivacyHome({ walletSession, settings }) {
       if (fromBalance || option.kept > 0n || gas.units) { shieldedCache.delete(wallet.address); shielded.refresh() }
       setReceipt({ ...result, kept: option.kept > 0n ? `${rawTokenText(option.kept, asset)} ${asset}` : null }); setSendStatus('Sent')
       clearSentAmounts()
+      markCohortSent()
       track('send_completed', { ...stats, recipients })
     } catch (transferError) {
       track('send_failed', { ...stats, stage: option.kind === 'balance' || transferError?.receipt?.depositSignature ? 'withdrawal' : 'deposit', reason: failureReason(transferError) })
@@ -1069,7 +1090,7 @@ function PrivacyHome({ walletSession, settings }) {
     const text = (units) => rawTokenText(BigInt(units), item.asset)
     const check = validateTransfer({ asset: item.asset, amount: text(item.baseUnits), recipients: parts.map((part) => ({ address: part.address, amount: text(part.baseUnits) })), senderAddress: wallet.address })
     if (!check.valid) return setSendError(check.error)
-    const stats = { kind: 'send', mode: 'later_send', protocol: item.protocol }
+    const stats = { kind: 'send', mode: 'later_send', protocol: item.protocol, wait: 'balance', cohort: sessionCohort().cohort }
     track('send_started', stats)
     setSending(true)
     try {
@@ -1079,6 +1100,7 @@ function PrivacyHome({ walletSession, settings }) {
       setPending((items) => items.filter((entry) => entry.id !== item.id))
       shieldedCache.delete(wallet.address); shielded.refresh()
       setReceipt(result); setSendStatus('Sent')
+      markCohortSent()
       track('send_completed', { ...stats, recipients: parts.length > 1 ? 'many' : 'one' })
     } catch (error) {
       track('send_failed', { ...stats, stage: 'withdrawal', reason: failureReason(error) })
@@ -1189,7 +1211,13 @@ function PrivacyHome({ walletSession, settings }) {
   const moreOffer = !measuredHere || (weak && !wideQuote) ? null : further?.option ?? shieldMoreOffer(plainResult, moreResult)
   const moreOn = shieldMore && Boolean(moreOffer)
   const optionResult = moreOn ? { ...(further?.result ?? moreResult), suggested: moreOffer, reason: 'privacy' } : plainResult
-  const toggleMore = (on) => { setShieldMore(on); setChosenOptionId(null) }
+  const toggleMore = (on) => {
+    setShieldMore(on); setChosenOptionId(null)
+    const cohort = sessionCohort().cohort
+    track('send_action', { action: 'shield_more', cohort })
+    const target = on ? moreOffer : plainResult?.suggested
+    if (target) track('option_selected', { protocol: target.protocol, mode: optionModeOf(target), wait: optionWaitOf(target), level: String(target.level), cohort })
+  }
   const chosenOption = optionResult?.options.find((option) => option.id === chosenOptionId && option.executable) ?? optionResult?.suggested ?? null
   // The pool whose shielded balance the hint below the options scores.
   const hintPool = optionResult?.balanceHint?.protocol
@@ -1213,17 +1241,24 @@ function PrivacyHome({ walletSession, settings }) {
     }
     return null
   }, [chosenOption, isSwap, isBridge, amountQuote, manualProtocol, asset, prices, recommended, shieldOnly, payingShielded, totalRaw, sentRaw])
-  const optionAction = !chosenOption ? '' : chosenOption.kind === 'later' ? `Deposit ${tokenText(chosenOption.deposit, asset)} ${asset} · send in ${chosenOption.wait.replace('h', ' h')}`
+  const optionAction = !chosenOption ? '' : chosenOption.kind === 'later' ? `Deposit ${tokenText(chosenOption.deposit, asset)} ${asset} · send in ${formatWaitDuration(chosenOption.waitSeconds)}`
     : chosenOption.kind === 'balance' ? `Send ${sentAmount} ${asset} from shielded` : `Send ${sentAmount} ${asset} now`
   const browserExecutable = browserCanRun(recommended?.protocol, isBridge ? 'bridge' : isSwap ? 'swap' : 'send')
   // The first route a visitor stays on for two seconds, once per page load: ready, or why not.
   const quoteResult = !formValid || loading ? null : chosenOption ? 'ready' : !recommended ? 'no_route'
     : recommended.band === 'NOT PRIVATE' ? 'not_private' : !browserExecutable ? 'unsupported' : 'ready'
+  const quoteBest = optionResult?.suggested ?? chosenOption
+  const quoteLevel = quoteBest ? String(quoteBest.level) : measured?.privacy ? String(measured.privacy.level) : undefined
+  const quoteWait = quoteBest ? optionWaitOf(quoteBest) : quoteResult === 'ready' ? (payingShielded ? 'balance' : 'now') : undefined
   useEffect(() => {
     if (!quoteResult) return undefined
-    const timer = setTimeout(() => track('quote_shown', { kind: actionKind, result: quoteResult }, { once: true }), 2000)
+    const timer = setTimeout(() => track('quote_shown', {
+      kind: actionKind, result: quoteResult, cohort: sessionCohort().cohort,
+      ...(quoteLevel !== undefined && { best_level: quoteLevel }),
+      ...(quoteWait !== undefined && { wait: quoteWait }),
+    }, { once: true }), 2000)
     return () => clearTimeout(timer)
-  }, [quoteResult, actionKind])
+  }, [quoteResult, actionKind, quoteLevel, quoteWait])
   // Any deposit consolidates the wallet's notes, including the one a queued proof
   // spends, and would replace the job whose Send now the user still needs. So the
   // same pool stays off limits until the delivery lands or is dismissed. A swap
@@ -1307,7 +1342,7 @@ function PrivacyHome({ walletSession, settings }) {
         <div className="amountAssets">
           <div className="assetPicker">
             <button type="button" aria-haspopup="listbox" aria-expanded={assetMenuOpen} onClick={() => setAssetMenuOpen(!assetMenuOpen)}><AssetLogo asset={asset} /><b>{asset}</b><ChevronDown /></button>
-            {assetMenuOpen && <div className="assetMenu" role="listbox">{ASSETS.map((item) => <button type="button" role="option" aria-selected={asset === item} onClick={() => { setAsset(item); setAssetMenuOpen(false); if (item !== destinationAsset && receiverCount > 1) { setReceiverAmounts([amount]); setRecipientAddresses([recipientAddresses[0] || '']) } setDirty(true); setReceipt(null) }} key={item}><AssetLogo asset={item} />{item}</button>)}</div>}
+            {assetMenuOpen && <div className="assetMenu" role="listbox">{ASSETS.map((item) => <button type="button" role="option" aria-selected={asset === item} onClick={() => { if (item !== asset && !isBridge && item !== destinationAsset && !isSwap) track('send_action', { action: 'swap', cohort: sessionCohort().cohort }); setAsset(item); setAssetMenuOpen(false); if (item !== destinationAsset && receiverCount > 1) { setReceiverAmounts([amount]); setRecipientAddresses([recipientAddresses[0] || '']) } setDirty(true); setReceipt(null) }} key={item}><AssetLogo asset={item} />{item}</button>)}</div>}
           </div>
           <ArrowRight className="amountAssetsArrow" aria-hidden="true" />
           <div className="assetPicker">
@@ -1315,7 +1350,7 @@ function PrivacyHome({ walletSession, settings }) {
               <AssetLogo asset={isBridge ? bridgeToken : destinationAsset} /><b>{isBridge ? bridgeToken : destinationAsset}</b>
               {isBridge && <small className="chainTag">{selectedBridgeChain?.label}</small>}<ChevronDown />
             </button>
-            {destinationMenuOpen && <div className="assetMenu destinationAssetMenu" role="listbox">{DESTINATION_OPTIONS.map((item) => <button type="button" role="option" aria-selected={item === BRIDGE_OPTION ? isBridge : destinationAsset === item} onClick={() => { setDestinationAsset(item); setDestinationMenuOpen(false); if (item !== asset && receiverCount > 1) { setReceiverAmounts([amount]); setRecipientAddresses([recipientAddresses[0] || '']) } if (item === BRIDGE_OPTION || isBridge) { setReceiverAmounts([amount]); setRecipientAddresses(['']) } setDirty(true); setReceipt(null) }} key={item}>{item === BRIDGE_OPTION ? <><span className="assetLogo bridgeMark" aria-hidden="true"><ArrowUpRight /></span>Bridge</> : <><AssetLogo asset={item} />{item}</>}</button>)}</div>}
+            {destinationMenuOpen && <div className="assetMenu destinationAssetMenu" role="listbox">{DESTINATION_OPTIONS.map((item) => <button type="button" role="option" aria-selected={item === BRIDGE_OPTION ? isBridge : destinationAsset === item} onClick={() => { if (item === BRIDGE_OPTION && !isBridge) track('send_action', { action: 'bridge', cohort: sessionCohort().cohort }); else if (item !== BRIDGE_OPTION && item !== asset && item !== destinationAsset) track('send_action', { action: 'swap', cohort: sessionCohort().cohort }); setDestinationAsset(item); setDestinationMenuOpen(false); if (item !== asset && receiverCount > 1) { setReceiverAmounts([amount]); setRecipientAddresses([recipientAddresses[0] || '']) } if (item === BRIDGE_OPTION || isBridge) { setReceiverAmounts([amount]); setRecipientAddresses(['']) } setDirty(true); setReceipt(null) }} key={item}>{item === BRIDGE_OPTION ? <><span className="assetLogo bridgeMark" aria-hidden="true"><ArrowUpRight /></span>Bridge</> : <><AssetLogo asset={item} />{item}</>}</button>)}</div>}
           </div>
           {!isBridge && <button type="button" className="flipAssets" aria-label="Reverse swap assets" onClick={() => { setAsset(destinationAsset); setDestinationAsset(asset); setAssetMenuOpen(false); setDestinationMenuOpen(false); setDirty(true); setReceipt(null) }}><ArrowLeftRight /></button>}
         </div>
@@ -1336,7 +1371,7 @@ function PrivacyHome({ walletSession, settings }) {
           <PoolSort sort={shieldSort} onSort={setShieldSort} />
           {recipientActions}
         </div>}
-        {shieldOnly && <PoolPicker pools={shieldPools.pools} value={activeShieldPool} onChange={(id) => { if (id !== activeShieldPool) track('protocol_selected', { protocol: id, where: 'shield' }); setShieldPool(id) }} asset={asset} amountValid={totalRaw > 0n} sort={shieldSort} summary={summary} disabled={sending} labelledBy="shieldPoolLabel" />}
+        {shieldOnly && <PoolPicker pools={shieldPools.pools} value={activeShieldPool} onChange={(id) => { if (id !== activeShieldPool) { track('protocol_selected', { protocol: id, where: 'shield' }); track('option_selected', { protocol: id, mode: 'shield', wait: 'now', cohort: sessionCohort().cohort }) } setShieldPool(id) }} asset={asset} amountValid={totalRaw > 0n} sort={shieldSort} summary={summary} disabled={sending} labelledBy="shieldPoolLabel" />}
         {!shieldOnly && receiverAmounts.map((value, index) => <div className={`recipientRow ${totalRaw > 0n && !(recipientAddresses[index] || '').trim() ? 'needsAddress' : ''}`} key={index}><div className="recipientFields"><input className="recipientAddress" aria-label={`Receiver ${index + 1} address`} autoComplete="off" spellCheck="false" placeholder={isBridge ? `${selectedBridgeChain?.name} ${bridgeToken} receiving address` : isSwap ? `${destinationAsset} receiving address` : 'Receiving address'} value={recipientAddresses[index] || ''} onChange={(event) => { const next = [...recipientAddresses]; next[index] = isBridge ? sanitizeBridgeAddress(event.target.value) : sanitizeSolanaAddress(event.target.value); setRecipientAddresses(next); setReceipt(null) }} />{isBridge ? <div className="recipientSwapAsset"><small>{selectedBridgeChain?.name}</small><AssetLogo asset={bridgeToken} /><b>{bridgeToken}</b></div> : isSwap ? <div className="recipientSwapAsset"><small>Receives{swapOutput ? ` ≈ ${compact(swapOutput.amount, tokenDigits(swapOutput.amount, swapOutput.asset))}` : ''}</small><AssetLogo asset={destinationAsset} /><b>{destinationAsset}</b></div> : <div><input className="recipientAmount" aria-label={`Receiver ${index + 1} amount`} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={value} onChange={(event) => { recordInteraction(); const next = [...receiverAmounts]; next[index] = sanitizeAmount(event.target.value); setReceiverAmounts(next); setDirty(true); setReceipt(null) }} /><b>{asset}</b></div>}</div>{index === 0 && recipientActions}{receiverCount > 1 && <button type="button" aria-label={`Remove receiver ${index + 1}`} onClick={() => removeReceiver(index)}><X /></button>}</div>)}
         {keeping && <div className="recipientRow keepRow">
           <span aria-hidden="true"><ShieldCheck /></span>
@@ -1360,7 +1395,10 @@ function PrivacyHome({ walletSession, settings }) {
       {moreOffer && !chosenOption && <ShieldMore option={moreOffer} asset={asset} on={moreOn} onToggle={toggleMore} />}
       {chosenOption ? <PrivateOptions result={optionResult} chosen={chosenOption} onChoose={(id) => {
         const option = optionResult?.options.find((item) => item.id === id)
-        if (!demoActive && option && option.protocol !== chosenOption?.protocol) track('protocol_selected', { protocol: option.protocol, where: 'send' })
+        if (!demoActive && option && option.id !== chosenOption?.id) {
+          if (option.protocol !== chosenOption?.protocol) track('protocol_selected', { protocol: option.protocol, where: 'send' })
+          track('option_selected', { protocol: option.protocol, mode: optionModeOf(option), wait: optionWaitOf(option), level: String(option.level), cohort: sessionCohort().cohort })
+        }
         setChosenOptionId(id)
       }} asset={asset}
         demo={demoActive ? `${demoText} ${asset}` : null}
@@ -1459,15 +1497,15 @@ const TOUR = [
 const TOUR_GAP = 12
 
 // The options list a 100 USDC send shows, with made-up numbers: Privacy Cash
-// reaches 5 of 5 after a 6 h wait (3 now), Umbra v2 4 and Cloak 2.
-const tourOption = (protocol, wait, level, feeUsd) => ({
-  id: `${protocol}:${wait}`, protocol, kind: wait === 'now' ? 'now' : 'later', wait, waitSeconds: wait === 'now' ? 0 : 21_600,
+// reaches 5 of 5 after a ~45 min optimal wait (3 now), Umbra v2 4 and Cloak 2.
+const tourOption = (protocol, wait, waitSeconds, level, feeUsd) => ({
+  id: `${protocol}:${wait}`, protocol, kind: wait === 'now' ? 'now' : 'later', wait, waitSeconds,
   level, score: level * 20 - 5, feeUsd, deposit: 100_000_000n, receives: 100_000_000n - BigInt(feeUsd * 1e6), kept: 0n, executable: true,
 })
-const TOUR_BEST = tourOption('privacycash', '6h', 5, 0.42)
-const TOUR_UMBRA = tourOption('umbrav2', 'now', 4, 0.18)
+const TOUR_BEST = tourOption('privacycash', '45m', 2_700, 5, 0.42)
+const TOUR_UMBRA = tourOption('umbrav2', 'now', 0, 4, 0.18)
 const TOUR_RESULT = { suggested: TOUR_BEST, reason: 'privacy', fastest: TOUR_UMBRA,
-  options: [TOUR_BEST, tourOption('privacycash', 'now', 3, 0.42), TOUR_UMBRA, tourOption('cloakc', 'now', 2, 0.31)] }
+  options: [TOUR_BEST, tourOption('privacycash', 'now', 0, 3, 0.42), TOUR_UMBRA, tourOption('cloakc', 'now', 0, 2, 0.31)] }
 
 function TourExample() {
   return <div className="tourExample" aria-hidden="true" inert>
@@ -2092,7 +2130,14 @@ function App() {
     lastViewedPath.current = path
     recordPageView(path)
   }, [path])
-  useEffect(dropCampaignTags, [])
+  useEffect(() => {
+    syncNoTrackPreference()
+    dropCampaignTags()
+  }, [])
+  useEffect(() => {
+    if (!walletSession.restoreSettled) return
+    reportSessionStarted(SESSION_PAGE[view] ?? 'home', Boolean(walletSession.wallet))
+  }, [walletSession.restoreSettled])
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
   // The send settings live here so the top bar can open them beside the wallet.
@@ -2140,7 +2185,7 @@ function App() {
   function openTrace(event) { event.preventDefault(); closeDrawer(); navigate('/trace') }
   function openAnalyticsPage(event) { event.preventDefault(); closeDrawer(); openAnalytics(protocol) }
   const walletMenu = <WalletMenu walletSession={walletSession} confidential={sendSettings.confidential === true} onPaymentLinks={openPaymentLinks}>
-    {view === 'home' && <button type="button" className="walletButton topSettings" aria-label="Send settings" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><SlidersHorizontal /></button>}
+    {view === 'home' && <button type="button" className="walletButton topSettings" aria-label="Send settings" aria-haspopup="dialog" onClick={() => { track('send_action', { action: 'settings', cohort: sessionCohort().cohort }); setSettingsOpen(true) }}><SlidersHorizontal /></button>}
   </WalletMenu>
   const mobileNav = <>
     <MobileBar onOpen={() => setDrawerOpen(true)} />
@@ -2151,7 +2196,7 @@ function App() {
   if (view === 'checkout') return <div className={`app ${sidebarOpen ? 'sidebarOpen' : 'sidebarClosed'}${drawerOpen ? ' drawerOpen' : ''}`}>{mobileNav}<main><PaymentCheckout key={path} paymentId={path.split('/')[2] || ''} walletSession={walletSession} /></main>{walletMenu}{walletPicker}</div>
   return <div className={`app ${sidebarOpen ? 'sidebarOpen' : 'sidebarClosed'}${drawerOpen ? ' drawerOpen' : ''}`}>{mobileNav}<main>{view === 'payments' ? <PaymentLinksPage walletSession={walletSession} />
     // Not decoded: a hash is plain base58, and a malformed escape would throw. TracePage parses it before any request.
-    : view === 'trace' ? <TracePage key={path} signature={path.split('/')[2] || ''} onTrace={(signature) => navigate(`/trace/${signature}`)} />
+    : view === 'trace' ? <TracePage key={path} signature={path.split('/')[2] || ''} onTrace={(signature) => { track('send_action', { action: 'trace_submitted', cohort: sessionCohort().cohort }); navigate(`/trace/${signature}`) }} />
     : <PrivacyHome walletSession={walletSession} settings={sendSettings} />}</main>{walletMenu}{walletPicker}
     <SendSettings open={settingsOpen} settings={sendSettings} onChange={setSendSettings} onClose={() => setSettingsOpen(false)} /><Onboarding wallet={walletSession.wallet} ready={view === 'home'} /></div>
 }

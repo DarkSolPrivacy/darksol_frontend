@@ -24,16 +24,94 @@ export const QUOTE_POOLS = Object.freeze(['privacycash', 'cloakc', 'umbrav2'])
 export const CONFIDENTIAL_POOLS = Object.freeze(['nearci'])
 // A cell with fewer sends says too little to offer the option.
 export const MIN_SENDS = 10
-export const WAITS = Object.freeze({ now: 0, '6h': 21_600, '12h': 43_200, '24h': 86_400 })
-// A wait shows once the quote measures it: 12h is offered from the first quote that has its cells.
-// The simulation also measures 30m, which is not offered.
-const LATER_WAITS = ['6h', '12h', '24h']
+export const WAIT_JITTER = 0.10
+export const MIN_JITTERED_WAIT = 300
+export const MAX_JITTERED_WAIT = 86_400
+export const MAX_WAIT_SECONDS = Object.freeze({ now: 0, '1h': 3_600, '6h': 21_600, '12h': 43_200, '24h': 86_400 })
+export const WAITS = Object.freeze({
+  now: 0,
+  '10m': 600,
+  '20m': 1_200,
+  '30m': 1_800,
+  '45m': 2_700,
+  '1h': 3_600,
+  '1.5h': 5_400,
+  '2h': 7_200,
+  '3h': 10_800,
+  '4h': 14_400,
+  '6h': 21_600,
+  '9h': 32_400,
+  '12h': 43_200,
+  '18h': 64_800,
+  '24h': 86_400,
+})
 // "Really private": the step a send must reach to be offered as the fastest private one.
 export const PRIVATE_LEVEL = 4
 // Below this step on every option the suggestion looks further (weakOffer).
 export const WEAK_LEVEL = 2
 // k per priority. Fees ranks on the fee alone, privacy breaking ties.
 const WEIGHT = { auto: 1.5, privacy: 0.5, time: 1.5 }
+
+export function parseWaitSeconds(wait) {
+  if (typeof wait === 'number' && Number.isFinite(wait) && wait >= 0) return wait
+  if (wait === 'now') return 0
+  if (typeof wait !== 'string') return null
+  if (Object.hasOwn(WAITS, wait)) return WAITS[wait]
+  const match = /^(\d+(?:\.\d+)?)(s|m|h)$/.exec(wait)
+  if (!match) return null
+  const value = Number(match[1])
+  const unit = match[2] === 'h' ? 3_600 : match[2] === 'm' ? 60 : 1
+  return Math.round(value * unit)
+}
+
+export function cellWaitSeconds(cell) {
+  if (!cell) return null
+  if (cell.wait === 'now') return 0
+  if (typeof cell.waitSeconds === 'number' && Number.isFinite(cell.waitSeconds) && cell.waitSeconds >= 0) return cell.waitSeconds
+  return parseWaitSeconds(cell.wait)
+}
+
+export function jitterWindowSeconds(waitSeconds) {
+  if (!(waitSeconds > 0)) return { min: 0, max: 0 }
+  const clamp = (seconds) => Math.min(MAX_JITTERED_WAIT, Math.max(MIN_JITTERED_WAIT, Math.round(seconds)))
+  return { min: clamp(waitSeconds * (1 - WAIT_JITTER)), max: clamp(waitSeconds * (1 + WAIT_JITTER)) }
+}
+
+/** Human-readable approximate duration for a dynamic wait: "~20 min", "~1 h 30 m", "~6 h". */
+export function formatWaitDuration(waitSeconds) {
+  if (!(waitSeconds > 0)) return 'Now'
+  const totalMinutes = Math.round(waitSeconds / 60)
+  if (totalMinutes < 60) return `~${totalMinutes} min`
+  const hours = Math.floor(totalMinutes / 60)
+  const mins = totalMinutes % 60
+  return mins ? `~${hours} h ${mins} m` : `~${hours} h`
+}
+
+const exactDuration = (seconds) => {
+  const totalMinutes = Math.round(seconds / 60)
+  if (totalMinutes < 60) return `${totalMinutes} min`
+  const hours = Math.floor(totalMinutes / 60)
+  const mins = totalMinutes % 60
+  return mins ? `${hours} h ${mins} m` : `${hours} h`
+}
+
+/** Subtle ±10% jitter window label: "±5 m", "±18 m", "±1 h 12 m", or "21 h 36 m–24 h" when capped at 24 h. */
+export function formatJitterSpread(waitSeconds) {
+  if (!(waitSeconds > 0)) return ''
+  const { min, max } = jitterWindowSeconds(waitSeconds)
+  if (max <= waitSeconds && min < waitSeconds) return `${exactDuration(min)}–${exactDuration(max)}`
+  const deltaMin = Math.max(1, Math.round(((waitSeconds - min) + (max - waitSeconds)) / 120))
+  if (deltaMin < 60) return `±${deltaMin} m`
+  const h = Math.floor(deltaMin / 60)
+  const m = deltaMin % 60
+  return m ? `±${h} h ${m} m` : `±${h} h`
+}
+
+export function jitterTooltip(waitSeconds) {
+  if (!(waitSeconds > 0)) return ''
+  const { min, max } = jitterWindowSeconds(waitSeconds)
+  return `Randomized ±10% timing (${exactDuration(min)}–${exactDuration(max)}) to avoid fixed-interval fingerprints`
+}
 
 export const DEFAULT_SETTINGS = Object.freeze({
   mode: 'auto', priority: 'privacy', maxWait: '24h', keepNothing: false, remind: true, confidential: false,
@@ -139,7 +217,14 @@ function privacyOf(pool, strategies, wait, bucket, deposit = null) {
   for (const strategy of [strategies].flat()) {
     const cell = pool?.cells?.find((item) => item.strategy === strategy && item.wait === wait && item.bucket === bucket
       && (pool.amountMode !== 'gross' || strategy !== 'keep' || item.deposit === String(deposit)))
-    if (cell && cell.sends >= MIN_SENDS) return { score: Math.round(100 * (1 - cell.traced / cell.sends)), sends: cell.sends, ...cell.simulated && { simulated: cell.simulated } }
+    if (cell && cell.sends >= MIN_SENDS) {
+      return {
+        score: Math.round(100 * (1 - cell.traced / cell.sends)),
+        sends: cell.sends,
+        waitSeconds: cellWaitSeconds(cell) ?? 0,
+        ...cell.simulated && { simulated: cell.simulated },
+      }
+    }
   }
   return null
 }
@@ -160,7 +245,9 @@ export function measuredPrivacy({ quote, protocol, asset, raw, prices, kind, dep
   const strategy = pool.amountMode === 'gross' && kind === 'keep' ? (deposit > raw ? 'keep' : 'exact')
     : kind !== 'keep' ? kind : common ? ['keep', 'exact'] : 'exact'
   const privacy = privacyOf(pool, strategy, 'now', bucket, deposit)
-  return privacy && { ...privacy, bucket, level: overwhelmed(pool, toNumber(raw, asset), 'now') ? 0 : meterLevel(privacy.score) }
+  if (!privacy) return null
+  const { waitSeconds: _waitSeconds, ...measured } = privacy
+  return { ...measured, bucket, level: overwhelmed(pool, toNumber(raw, asset), 'now') ? 0 : meterLevel(privacy.score) }
 }
 
 // Which cells measure a send: from the balance, to several recipients, a
@@ -178,7 +265,7 @@ function strategyOf(pool, kind, recipients, deposit, raw) {
  * Every option for sending `raw` base units of `asset`, ranked best first, plus
  * the suggested one and why it leads (reason: privacy, fees or time), the plain
  * send ("as typed") and the fastest one that is really private (PRIVATE_LEVEL or more). Now, later (deposit now, send from
- * the shielded balance in 6, 12 or 24 hours) and from the balance. `recipients`
+ * the shielded balance after an optimal dynamic wait) and from the balance. `recipients`
  * splits the payment; `deposit` is a deposit the user set (keeping part
  * shielded), else later copies a common amount when there is one.
  * @param {{ quote: object, asset: string, raw: bigint, prices: Record<string, number>, shielded?: Record<string, bigint>,
@@ -190,6 +277,7 @@ function strategyOf(pool, kind, recipients, deposit, raw) {
 export function sendOptions({ quote, asset, raw, prices, shielded = {}, settings, canRun = () => true, recipients = 1, deposit: fixed = null, paused: stopped = {}, topUp = true, balanceOnly = false }) {
   if (!quote?.pools || !(raw > 0n) || !(prices[asset] > 0)) return null
   const chosen = effectiveSettings(settings)
+  const maxWaitSeconds = parseWaitSeconds(chosen.maxWait) ?? MAX_JITTERED_WAIT
   const amount = toNumber(raw, asset)
   const usd = amount * prices[asset]
   const bucket = bucketFor(usd, quote.buckets)
@@ -222,8 +310,9 @@ export function sendOptions({ quote, asset, raw, prices, shielded = {}, settings
       const cost = toNumber(optionFee, asset) * prices[asset] + (kind === 'balance' ? 0 : depositUsd)
       // A pool that paused deposits can still pay from its shielded balance.
       const paused = kind !== 'balance' && stopped[protocol] ? stopped[protocol] : null
+      const waitSeconds = kind === 'balance' || wait === 'now' ? 0 : privacy.waitSeconds
       options.push({
-        id: `${protocol}:${kind}:${wait}`, protocol, kind, wait, waitSeconds: WAITS[wait],
+        id: `${protocol}:${kind}:${wait}`, protocol, kind, wait, waitSeconds,
         score: privacy.score, sends: privacy.sends, simulated: privacy.simulated, level: overwhelmed(pool, amount, wait) ? 0 : meterLevel(privacy.score),
         fee: optionFee, feeUsd: cost, feePct: 100 * cost / usd, receives: exact ? raw : raw > fee ? raw - fee : 0n,
         deposit, kept: deposit - (exact ? payout : raw), exact, executable: runs && !paused, paused, ...extra,
@@ -249,8 +338,54 @@ export function sendOptions({ quote, asset, raw, prices, shielded = {}, settings
     if (!balanceOnly) add('now', 'now', depositFor('now'))
     // A wait longer than the settings' longest is never offered, not even greyed
     // out: neither in the list nor as the shield-more offer.
-    if (!balanceOnly && send.keepShielded && send.fromShielded) {
-      for (const wait of LATER_WAITS) if (WAITS[wait] <= WAITS[chosen.maxWait]) add('later', wait, depositFor(wait))
+    if (!balanceOnly && send.keepShielded && send.fromShielded && maxWaitSeconds > 0) {
+      const keepAllowed = fixed === null && topUp && !chosen.keepNothing && send.keepShielded && recipients === 1
+      const validKeepCell = (cell) => cell.strategy === 'keep' && cell.deposit
+        && BigInt(cell.deposit) > payout && BigInt(cell.deposit) <= raw * MAX_TOP_UP
+      const bucketCells = (pool.cells ?? []).filter((cell) => {
+        if (cell.bucket !== bucket || cell.sends < MIN_SENDS) return false
+        const ws = cellWaitSeconds(cell)
+        return ws !== null && ws > 0 && ws <= maxWaitSeconds
+      })
+      const keepCells = pool.amountMode === 'gross' && keepAllowed ? bucketCells.filter(validKeepCell) : []
+      const laterByKey = new Map()
+      for (const cell of bucketCells) {
+        const ws = cellWaitSeconds(cell)
+        if (recipients > 1) {
+          if (cell.strategy !== 'split') continue
+        } else if (fixed !== null) {
+          if (pool.amountMode === 'gross') {
+            if (fixed > raw ? !(cell.strategy === 'keep' && cell.deposit === String(fixed)) : cell.strategy !== 'exact') continue
+          } else {
+            const common = (pool.popular ?? []).some(({ amount }) => BigInt(amount) === fixed)
+            if (common ? !['keep', 'exact'].includes(cell.strategy) : cell.strategy !== 'exact') continue
+          }
+        } else if (pool.amountMode === 'gross') {
+          if (keepAllowed) {
+            if (!validKeepCell(cell) && cell.strategy !== 'exact') continue
+          } else if (cell.strategy !== 'exact') continue
+        } else {
+          const common = keepAllowed ? popularDeposit(pool.popular, raw) : null
+          const deposit = common !== null && common > payout ? common : raw
+          const isPopular = (pool.popular ?? []).some(({ amount }) => BigInt(amount) === deposit)
+          if (isPopular ? !['keep', 'exact'].includes(cell.strategy) : cell.strategy !== 'exact') continue
+        }
+        if (!laterByKey.has(cell.wait)) laterByKey.set(cell.wait, ws)
+      }
+      const sortedWaits = [...laterByKey.entries()].sort((a, b) => a[1] - b[1])
+      let bestKeepLevel = 0
+      for (const [wait] of sortedWaits) {
+        const deposit = depositFor(wait)
+        if (pool.amountMode === 'gross' && keepAllowed && keepCells.length > 0 && deposit === raw) {
+          const privacy = privacyOf(pool, 'exact', wait, bucket, raw)
+          if (!privacy || meterLevel(privacy.score) <= bestKeepLevel) continue
+        }
+        const before = options.length
+        add('later', wait, deposit)
+        if (options.length > before && pool.amountMode === 'gross' && keepAllowed && deposit > raw) {
+          bestKeepLevel = Math.max(bestKeepLevel, options[options.length - 1].level)
+        }
+      }
     }
     if (send.fromShielded) {
       const balance = shielded[protocol]
@@ -258,7 +393,10 @@ export function sendOptions({ quote, asset, raw, prices, shielded = {}, settings
       else {
         // Not read yet, or too small: say what paying from a balance would score.
         const privacy = privacyOf(pool, 'balance', 'now', bucket)
-        if (privacy && meterLevel(privacy.score) >= PRIVATE_LEVEL && !balanceHint) balanceHint = { protocol, ...privacy, level: meterLevel(privacy.score), known: balance !== undefined }
+        if (privacy && meterLevel(privacy.score) >= PRIVATE_LEVEL && !balanceHint) {
+          const { waitSeconds: _waitSeconds, ...hint } = privacy
+          balanceHint = { protocol, ...hint, level: meterLevel(privacy.score), known: balance !== undefined }
+        }
       }
     }
   }
@@ -292,8 +430,9 @@ export function sendOptions({ quote, asset, raw, prices, shielded = {}, settings
 export function shieldMoreOffer(plain, more) {
   const base = plain?.suggested
   if (!base || !more || more.settings.keepNothing) return null
+  const maxWaitSeconds = parseWaitSeconds(more.settings.maxWait) ?? MAX_JITTERED_WAIT
   return more.options.filter((option) => option.executable && more.settings.pools[option.protocol]
-    && option.waitSeconds <= WAITS[more.settings.maxWait] && option.kept > 0n && option.level > base.level)
+    && option.waitSeconds <= maxWaitSeconds && option.kept > 0n && option.level > base.level)
     .sort((a, b) => b.level - a.level || a.waitSeconds - b.waitSeconds || a.feeUsd - b.feeUsd
       || Number(a.kept - b.kept) || b.score - a.score)[0] ?? null
 }
@@ -313,7 +452,7 @@ export const allWeak = (result) => Boolean(result?.suggested) && !result.balance
  */
 export function weakOffer(plain, input) {
   if (!allWeak(plain)) return null
-  const far = ({ option }) => option.waitSeconds / WAITS['24h'] + Number(option.kept) / Number(input.raw)
+  const far = ({ option }) => option.waitSeconds / MAX_JITTERED_WAIT + Number(option.kept) / Number(input.raw)
   return [false, true].map((topUp) => sendOptions({ ...input, settings: { ...input.settings, maxWait: '24h' }, topUp }))
     .flatMap((result) => result ? open(result).filter((option) => option.level >= WEAK_LEVEL).map((option) => ({ option, result })) : [])
     .sort((a, b) => far(a) - far(b) || b.option.level - a.option.level || a.option.feeUsd - b.option.feeUsd)[0] ?? null

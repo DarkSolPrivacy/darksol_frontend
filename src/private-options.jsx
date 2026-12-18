@@ -6,10 +6,9 @@ import React from 'react'
 import { ArrowRight, Check, ChevronDown, Coins, ShieldCheck, X, Zap } from 'lucide-react'
 import { LOGOS } from '../protocols/registry.js'
 import { TOKEN_DECIMALS } from '../protocols/shared/units.js'
-import { QUOTE_POOLS } from './send-options.js'
+import { QUOTE_POOLS, formatJitterSpread, formatWaitDuration, jitterTooltip } from './send-options.js'
 
 const POOL_NAMES = { privacycash: 'Privacy Cash', cloakc: 'Cloak', umbrav2: 'Nimbus', nearci: 'NEAR Confidential Intents' }
-const WAIT_LABEL = { now: 'Now', '6h': 'In 6 h', '12h': 'In 12 h', '24h': 'In 24 h' }
 const usd = (value) => Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: value < 0.1 ? 3 : 2 }).format(value)
 
 export function tokenText(raw, asset) {
@@ -19,7 +18,7 @@ export function tokenText(raw, asset) {
   return value.toLocaleString('en-US', { maximumFractionDigits: asset === 'SOL' ? 4 : value < 10 ? 3 : 2, minimumFractionDigits: asset === 'SOL' ? 0 : 2, roundingMode: 'trunc' })
 }
 
-const optionLabel = (option) => option.kind === 'balance' ? 'From shielded' : WAIT_LABEL[option.wait]
+const optionLabel = (option) => option.kind === 'balance' ? 'From shielded' : formatWaitDuration(option.waitSeconds)
 const meterTone = (level) => level >= 4 ? 'high' : level >= 2 ? 'mid' : 'low'
 
 // How likely a send like this is traced, in words: about 30 sends per measurement
@@ -69,11 +68,14 @@ export function PrivateOptions({ result, chosen, onChoose, asset, more, demo = n
   }
   groups.sort((a, b) => (b.protocol === result.suggested.protocol) - (a.protocol === result.suggested.protocol)
     || b.options.some((option) => option.executable) - a.options.some((option) => option.executable) || b.best.score - a.best.score)
-  const row = (option) => <label className={`privOption${option.id === chosen.id ? ' chosen' : ''}${option.executable ? '' : ' off'}`} key={option.id}>
-    <input type="radio" name="privOption" checked={option.id === chosen.id} disabled={!option.executable} onChange={() => onChoose(option.id)} />
-    <span className="privOptionLabel"><b>{optionLabel(option)}</b>{option.id === result.suggested.id && <BestBadge reason={result.reason} />}{option === result.fastest && <em className="private">Private</em>}{option.paused && <small>Paused</small>}</span>
-    <Meter option={option} />
-  </label>
+  const row = (option) => {
+    const jitter = option.kind === 'later' && option.waitSeconds > 0 ? formatJitterSpread(option.waitSeconds) : ''
+    return <label className={`privOption${option.id === chosen.id ? ' chosen' : ''}${option.executable ? '' : ' off'}`} key={option.id}>
+      <input type="radio" name="privOption" checked={option.id === chosen.id} disabled={!option.executable} onChange={() => onChoose(option.id)} />
+      <span className="privOptionLabel"><b>{optionLabel(option)}</b>{jitter && <small className="privJitter" title={jitterTooltip(option.waitSeconds)}>({jitter})</small>}{option.id === result.suggested.id && <BestBadge reason={result.reason} />}{option === result.fastest && <em className="private">Private</em>}{option.paused && <small>Paused</small>}</span>
+      <Meter option={option} />
+    </label>
+  }
   const group = ({ protocol, options, best }) => {
     const open = toggled[protocol] ?? protocol === chosen.protocol
     const name = POOL_NAMES[protocol]
@@ -113,11 +115,14 @@ export function PrivateOptions({ result, chosen, onChoose, asset, more, demo = n
 export function ShieldMore({ option, base, asset, on, onToggle }) {
   const gain = `${option.level >= 4 ? 'high' : 'better'} privacy`
   const sends = `Deposit ${tokenText(option.deposit, asset)} ${asset}, send ${tokenText(option.receives, asset)} after fees`
+  const waitText = formatWaitDuration(option.waitSeconds)
+  const jitter = formatJitterSpread(option.waitSeconds)
+  const waitDetail = jitter ? `${waitText} (${jitter}, randomized)` : waitText
   const [text, label, detail] = option.kept > 0n
     ? [`Keep ${tokenText(option.kept, asset)} ${asset} shielded for ${gain} · deposit ${tokenText(option.deposit, asset)} ${asset}`, `More private shielding ${tokenText(option.kept, asset)} ${asset}`,
       `${sends}, keep ${tokenText(option.kept, asset)} shielded. Privacy ${option.level} of 5.`]
-    : [`Wait ${option.wait.replace('h', ' h')} for ${gain}`, `More private waiting ${option.wait.replace('h', ' h')}`,
-      `${sends} in ${option.wait.replace('h', ' h')}. Privacy ${option.level} of 5.`]
+    : [`Wait ${waitText} for ${gain}`, `More private waiting ${waitText}`,
+      `${sends} in ${waitDetail}. Privacy ${option.level} of 5.`]
   return <label className={`privHero privMore${on ? ' on' : ''}`} title={detail}>
     {base && <><Meter option={base} large /><b className="privMoreWait">{optionLabel(base)}</b></>}
     <ArrowRight className="privMoreArrow" aria-hidden="true" />
@@ -147,7 +152,7 @@ export function MeasuredSummary({ privacy, title, detail, hint, action, onAction
 }
 
 const PRIORITIES = [['privacy', 'Privacy'], ['time', 'Time'], ['fees', 'Fees']]
-const MAX_WAITS = [['now', 'None'], ['6h', '6 h'], ['12h', '12 h'], ['24h', '24 h']]
+const MAX_WAITS = [['now', 'None'], ['1h', '1 h'], ['6h', '6 h'], ['12h', '12 h'], ['24h', '24 h']]
 
 /** The send settings, a modal over the blurred page; a click outside closes it. */
 export function SendSettings({ open, settings, onChange, onClose }) {
