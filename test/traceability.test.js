@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import test from 'node:test'
+import { ENTITY_LOGOS, entityBadgeInfo, entityLogo } from '../src/entity-logos.js'
 import {
-  FALLBACK_EXAMPLES, LIMIT_TEXT, LINK_RULES, POSSIBLE_MAX, amountLead, amountMatches, candidateClues, candidateTiers, clueTiles, depositorOf, exampleAmount, exampleLag, formatAmount,
-  formatCount, formatSpan, groupCandidates, historyBehind, parseSignature, pickExamples, poolName, reasonText, REASON_TITLES, signatureOfEvent, slotSpan,
-  traceVerdict,
+  DISCLOSURES, FALLBACK_EXAMPLES, LIMIT_TEXT, LINK_RULES, POSSIBLE_MAX, amountLead, amountMatches, candidateClues, candidateTiers, clueTiles, depositorOf, entityOf, exampleAmount, exampleLag,
+  formatAmount, formatCount, formatRelationshipAction, formatSpan, groupCandidates, historyBehind, parseSignature, pickExamples, poolName, reasonText, REASON_TITLES, recipientOf,
+  reportEntityHighlights, reportRelationships, signatureOfEvent, slotSpan, traceVerdict,
 } from '../src/traceability.js'
 
 const SIG = '3Hsvq9zsWJdD6dxC6CJR479Dj6BxAhpNMiST31bxeREUv2fV3KDVx1W69C6PA3iGidJTeNjbBcvEbWRfWQJP2zjL'
@@ -222,4 +224,70 @@ test('Umbra v2 names its token, or none for a private transfer, and gets its own
   assert.match(reasonText(LIMIT_TEXT, 'umbrav2', 'SHIELDED_TRANSFERS'), /One pool holds every token/)
   assert.match(reasonText(LIMIT_TEXT, 'umbrav2', 'DEPLOYMENT_BEHAVIOUR_VERIFIED'), /^No Umbra v2 program version/)
   assert.equal(reasonText(REASON_TITLES, 'umbrav2', 'HIDDEN_VALUE'), REASON_TITLES.HIDDEN_VALUE)
+})
+
+test('entity attribution badges resolve known brands and fall back safely when entities is empty or missing', () => {
+  const BINANCE = '8DfHuYFv7VQ6wgcGtVDN2vtFn5ezF52hHNtPWYcqm8hU'
+  const SHUFFLE = '76iXe9yKFDjGv3HicUVVy8AYxHLC71L1wYa12zaZzHHp'
+  const REDOTPAY = 'AVUbPESe87nx9DqhJp2Xi5x8omd4bT9TRod9dk2P31yD'
+
+  // Empty or missing entities map: clean null fallback, zero crashes.
+  assert.equal(entityOf(null, BINANCE), null)
+  assert.equal(entityOf({}, BINANCE), null)
+  assert.equal(entityOf({ entities: {} }, BINANCE), null)
+  assert.equal(entityOf({ entities: { [BINANCE]: { id: 'binance', name: 'Binance', category: 'exchange', detail: 'Binance Hot Wallet' } } }, 'constructor'), null)
+  assert.equal(entityBadgeInfo(null), null)
+  assert.equal(entityBadgeInfo({}), null)
+
+  // Known entity badge resolution.
+  const binanceEntity = { id: 'binance', name: 'Binance', category: 'exchange', detail: 'Binance Hot Wallet' }
+  const info = entityBadgeInfo(binanceEntity)
+  assert.equal(info.id, 'binance')
+  assert.equal(info.name, 'Binance')
+  assert.equal(info.src, '/logos/entities/binance.svg')
+  assert.equal(info.title, 'Binance Hot Wallet · Exchange')
+
+  // Unknown future entity id falls back cleanly to initial letter without throwing.
+  const future = entityBadgeInfo({ id: 'future_cex', name: 'FutureEx', category: 'exchange', detail: 'FutureEx Vault' })
+  assert.deepEqual([future.src, future.initial, future.title], [null, 'F', 'FutureEx Vault · Exchange'])
+  assert.equal(entityLogo('nonexistent'), null)
+
+  // Every bundled logo path in ENTITY_LOGOS exists on disk under public/.
+  for (const [id, meta] of Object.entries(ENTITY_LOGOS)) {
+    const fileUrl = new URL(`../public${meta.src}`, import.meta.url)
+    assert.ok(existsSync(fileUrl), `missing logo asset for ${id}: public${meta.src}`)
+  }
+
+  // Highlights surface depositor, recipient, and deduplicated 1-hop relationship counterparties.
+  const enrichedReport = {
+    ...report({ status: 'linked', tier: 'strong', rule: 'exact_deposit', wallet: BINANCE, top: [] }),
+    target: { protocol: 'privacycash', slot: '452901551', direction: 'withdraw', recipient: REDOTPAY },
+    relationships: [
+      { type: 'sol_transfer', direction: 'out', counterparty: { address: SHUFFLE, class: 'known_service' }, asset: 'SOL', amount: '1500000000', source: { signature: 's1', slot: '452901000' } },
+      { type: 'sol_transfer', direction: 'out', counterparty: { address: SHUFFLE, class: 'known_service' }, asset: 'SOL', amount: '500000000', source: { signature: 's2', slot: '452900900' } },
+      { type: 'withdrawal_signer', direction: null, counterparty: { address: 'relayer1', class: 'relayer' }, asset: null, amount: null, source: { signature: SIG, slot: '452901551' } },
+    ],
+    entities: {
+      [BINANCE]: binanceEntity,
+      [REDOTPAY]: { id: 'redotpay', name: 'RedotPay', category: 'card', detail: 'RedotPay Deposit Wallet' },
+      [SHUFFLE]: { id: 'shuffle', name: 'Shuffle.com', category: 'casino', detail: 'Shuffle.com Hot Wallet' },
+    },
+  }
+  assert.equal(recipientOf(enrichedReport), REDOTPAY)
+  assert.equal(reportRelationships(enrichedReport).length, 3)
+  const highlights = reportEntityHighlights(enrichedReport)
+  assert.equal(highlights.depositor?.entity.id, 'binance')
+  assert.equal(highlights.recipient?.entity.id, 'redotpay')
+  assert.deepEqual(highlights.interactions.map(({ entity, count }) => [entity.id, count]), [['shuffle', 2]])
+  assert.deepEqual(highlights.all.map(({ entity }) => entity.id), ['binance', 'redotpay', 'shuffle'])
+
+  // Relationship action formatting & disclosure codes.
+  assert.equal(formatRelationshipAction(enrichedReport.relationships[0]), 'Sent 1.5 SOL')
+  assert.equal(formatRelationshipAction(enrichedReport.relationships[2]), 'Submitted withdrawal')
+  assert.equal(formatRelationshipAction({ type: 'fee_payer', direction: 'in' }), 'Paid transaction fee')
+  for (const code of ['ENRICHMENT_PARTIAL', 'ENRICHMENT_TRUNCATED', 'RELATIONSHIP_NOT_OWNERSHIP']) {
+    assert.ok(DISCLOSURES.has(code), `${code} must be a non-blocking disclosure`)
+    assert.ok(REASON_TITLES[code], `${code} has a title`)
+    assert.ok(LIMIT_TEXT[code], `${code} has explanation text`)
+  }
 })
