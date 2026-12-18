@@ -1776,13 +1776,29 @@ label.privRow { cursor: pointer; }
 
 /* ==========================================================================
    Trace a withdrawal
-   One column of panels. The verdict and the public clues come first; amber
-   marks what gives a withdrawal away, above all a same-amount deposit.
+   Visual chain-of-custody hero first (verdict + money trail with brand logos),
+   followed by the DarkSol CTA strip and collapsed forensic drawers.
    ========================================================================== */
-.app > main > .tracePage { width: min(100%, 880px); margin: 0 auto; padding-bottom: 36px; }
-.traceHeader { padding: 44px 0 22px; text-align: center; }
+.app > main > .tracePage {
+  --trace-danger: #F07178;
+  --trace-danger-line: rgba(240, 113, 120, .34);
+  --trace-danger-tint: rgba(240, 113, 120, .08);
+  --trace-safe-line: rgba(134, 194, 157, .32);
+  --trace-safe-tint: rgba(134, 194, 157, .07);
+  width: min(100%, 960px);
+  margin: 0 auto;
+  padding: 58px 0 44px;
+}
+.app > main > .tracePage.landing {
+  width: min(100%, 660px);
+  padding-top: 72px;
+}
+.traceHeader { padding: 0 0 24px; text-align: center; }
+.traceHeader h1 { font-size: 28px; font-weight: 600; letter-spacing: -.025em; }
+.traceSub { margin: 8px 0 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; }
 
-.traceSearch { width: min(100%, 640px); margin: 0 auto 28px; }
+.traceSearch { width: min(100%, 640px); margin: 0 auto 24px; }
+.traceSearch.compact { width: 100%; margin: 0 0 16px; }
 .traceSearchRow { display: flex; gap: 8px; }
 .traceSearchRow input {
   min-width: 0;
@@ -1796,28 +1812,37 @@ label.privRow { cursor: pointer; }
   outline: none;
   transition: border-color .15s;
 }
+.traceSearch.compact .traceSearchRow input,
+.traceSearch.compact .traceSearchRow .paymentPrimary { height: 40px; }
 .traceSearchRow input::placeholder { color: var(--text-tertiary); font-family: var(--font-ui); }
 .traceSearchRow input:focus { border-color: var(--border-active); }
-.traceSearchRow input[aria-invalid=true] { border-color: var(--negative-line); }
+.traceSearchRow input[aria-invalid=true] { border-color: var(--trace-danger-line); }
 .traceSearchRow .paymentPrimary { width: auto; flex: none; padding: 0 20px; }
-.traceExamples { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; color: var(--text-tertiary); font-size: 12px; }
+.traceExamples { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; color: var(--text-tertiary); font-size: 12px; }
 .traceExamples > span { margin-right: 2px; }
-.traceExamples button { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px 0 5px; border: 1px solid var(--border-subtle); border-radius: 13px; background: var(--bg-surface); color: var(--text-secondary); font: 12px var(--font-mono); transition: border-color .15s, color .15s; }
-.traceExamples button:hover { border-color: var(--border-strong); color: var(--text-primary); }
+.traceExamples button {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font: 12px var(--font-mono);
+  transition: border-color .15s, color .15s, background-color .15s;
+}
+.traceExamples button:hover { border-color: var(--border-strong); background: var(--bg-elevated); color: var(--text-primary); }
+.traceExamples button small { color: var(--trace-danger); font-size: 11px; }
 .traceExamples .traceLogo { width: 16px; height: 16px; border-radius: 4px; }
-.traceLoading { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-secondary); }
-.traceLoading svg { width: 14px; height: 14px; }
+.traceLoading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 36px 0; color: var(--text-secondary); }
+.traceLoading svg { width: 15px; height: 15px; }
 
 .traceLogo { width: 22px; height: 22px; flex: none; border-radius: 6px; object-fit: contain; }
-.traceSummary { padding: 18px 20px 20px; }
-.traceMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--text-secondary); }
-.traceMeta strong { color: var(--text-primary); font: 500 13px var(--font-mono); }
-.traceMeta time { color: var(--text-tertiary); font-size: 12px; }
-.traceMeta time::before { content: "·"; margin-right: 10px; }
-.traceMetaEntities { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
-.traceMetaEntities small { color: var(--text-tertiary); font: 11px var(--font-mono); }
+.traceLogo.sm { width: 18px; height: 18px; border-radius: 5px; }
 
-/* Verified entity attribution pills (restrained ~15px icons, dark obsidian surface). */
+/* Verified entity attribution pills & large brand marks */
 .entityBadge {
   display: inline-flex;
   align-items: center;
@@ -1834,6 +1859,14 @@ label.privRow { cursor: pointer; }
   vertical-align: middle;
 }
 .entityLogo { width: 15px; height: 15px; flex: none; border-radius: 3px; object-fit: contain; display: block; }
+.entityLogo.lg {
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--entity-color, #fff) 14%, var(--bg-base));
+  border: 1px solid color-mix(in srgb, var(--entity-color, #fff) 28%, transparent);
+}
 .entityLogo.fallback {
   display: inline-flex;
   align-items: center;
@@ -1842,58 +1875,421 @@ label.privRow { cursor: pointer; }
   color: var(--text-secondary);
   font: 600 10px var(--font-mono);
 }
+.entityLogo.lg.fallback { font-size: 13px; color: var(--text-primary); }
+
 .traceAddress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; }
-.traceVerdictEntities { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-top: 8px; color: var(--text-secondary); font-size: 12px; }
-.traceVerdictEntities small { color: var(--text-tertiary); font-size: 11.5px; }
-.traceStatusText { max-width: 640px; margin: 14px 0 0; color: var(--text-secondary); line-height: 1.6; }
-.traceSummary > .traceStatusText:first-child { margin-top: 0; }
+.traceHero a, .traceTable a, .traceTrailGroupHead a {
+  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.traceHero a code, .traceTable a code, .traceTrailGroupHead a code { font-size: 12px; white-space: nowrap; }
+.traceHero a svg, .traceTable a svg, .traceTrailGroupHead a svg { width: 12px; height: 12px; flex: none; color: var(--text-tertiary); transition: color .15s; }
+.traceHero a:hover svg, .traceTable a:hover svg, .traceTrailGroupHead a:hover svg { color: var(--text-primary); }
 
-.traceVerdict { margin-top: 14px; }
-.traceMeta:empty + .traceVerdict { margin-top: 0; }
-.traceVerdict h2 { font-size: 22px; font-weight: 500; letter-spacing: -.015em; }
-.traceVerdict.strongest h2 { color: var(--negative); }
-.traceVerdict.probable h2 { color: var(--accent); }
-.traceVerdict.pending h2 { color: var(--text-secondary); }
-.traceVerdict p { max-width: 640px; margin: 6px 0 0; color: var(--text-secondary); line-height: 1.6; }
-.traceVerdictWallet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+/* Hero card: verdict + visual flow */
+.traceHero {
+  position: relative;
+  padding: 20px 22px 20px;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+}
+.traceHero.strongest { border-color: var(--trace-danger-line); }
+.traceHero.probable { border-color: var(--accent-line); }
+.traceHero.hidden { border-color: var(--trace-safe-line); }
+
+.traceHeroBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.tracePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font: 600 10.5px var(--font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.tracePill.strongest {
+  border-color: var(--trace-danger-line);
+  background: var(--trace-danger-tint);
+  color: var(--trace-danger);
+}
+.tracePill.probable {
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.tracePill.hidden {
+  border-color: var(--trace-safe-line);
+  background: var(--trace-safe-tint);
+  color: var(--positive);
+}
+
+.traceHeroMeta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.traceHeroMeta strong { color: var(--text-primary); font: 500 12.5px var(--font-mono); }
+.traceHeroMeta strong::before { content: "·"; margin-right: 8px; color: var(--text-tertiary); font-weight: 400; }
+.traceHeroMeta time { color: var(--text-tertiary); font-size: 12px; }
+.traceHeroMeta time::before { content: "·"; margin-right: 8px; }
+
+.traceHeroHead { margin-top: 14px; }
+.traceHeroHead h2 {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -.025em;
+  line-height: 1.2;
+}
+.traceHero.strongest .traceHeroHead h2 { color: var(--text-primary); }
+.traceHero.hidden .traceHeroHead h2 { color: var(--positive); }
+.traceHeroSub { margin: 8px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.55; max-width: 600px; }
+
+.traceVerdictWallet { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin: 10px 0 0; color: var(--text-secondary); font-size: 13px; }
 .traceVerdictWallet > span { color: var(--text-tertiary); }
-.traceSummary a, .traceTable a, .traceRelNotice a { width: fit-content; display: inline-flex; align-items: center; gap: 5px; color: var(--text-primary); text-decoration: none; }
-.traceSummary a code, .traceTable a code, .traceRelNotice a code { font-size: 12px; white-space: nowrap; }
-.traceSummary a svg, .traceTable a svg, .traceRelNotice a svg { width: 12px; height: 12px; flex: none; color: var(--text-tertiary); }
-.traceSummary a:hover svg, .traceTable a:hover svg, .traceRelNotice a:hover svg { color: var(--text-primary); }
+.traceVerdictEntities { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.traceStatusText { margin: 12px 0 0; color: var(--text-secondary); line-height: 1.6; max-width: 600px; }
 .traceBlocking { margin: 12px 0 0; padding: 0; list-style: none; }
-.traceBlocking li { padding: 8px 0; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); line-height: 1.6; }
+.traceBlocking li { padding: 8px 0; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); line-height: 1.5; }
 
-/* Public clues: the same-amount deposit as a pair, then the counts. */
-.traceCluesBlock { margin: 18px -20px 0; padding: 16px 20px 0; border-top: 1px solid var(--border-subtle); }
-.traceCluesBlock h3 { margin-bottom: 12px; color: var(--text-secondary); font-size: 12px; font-weight: 500; }
-.traceLead { padding: 14px 16px; border: 1px solid var(--accent-line); border-radius: var(--radius-md); background: var(--accent-tint); }
-.traceLeadFlow { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto; align-items: center; gap: 16px; }
-.traceLeadNode { min-width: 0; display: grid; gap: 4px; }
-.traceLeadNode.end { justify-items: end; text-align: right; }
-.traceLeadNode small, .traceLeadGap small { color: var(--text-tertiary); font-size: 11px; }
-.traceLeadNode > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 12px; }
-.traceLeadNode.end > span { justify-content: flex-end; }
-.traceLeadNode > span a { display: inline-flex; }
-.traceLeadGap { display: grid; justify-items: center; gap: 5px; text-align: center; }
-.traceLeadGap strong { color: var(--accent); font: 500 14px var(--font-mono); }
-.traceLeadGap small { color: var(--text-secondary); font: 12px var(--font-mono); }
-.traceLeadGap i { position: relative; width: 100%; height: 1px; background: var(--accent-line); }
-.traceLeadGap i::after { content: ""; position: absolute; top: -3px; right: 0; border: 3.5px solid transparent; border-right: 0; border-left: 6px solid var(--accent); }
-.traceLeadFacts { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--accent-line); list-style: none; color: var(--text-primary); font-size: 12px; }
-.traceLeadFacts li { display: inline-flex; align-items: center; gap: 6px; }
-.traceLeadFacts svg { width: 13px; height: 13px; color: var(--accent); }
-.traceClues { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
-.traceLead + .traceClues { margin-top: 10px; }
-.traceClues > div { min-width: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-input); cursor: help; }
-.traceClues dt { color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
-.traceClues dd { margin: 6px 0 0; font: 500 18px var(--font-mono); }
-.traceClues .flag dd { color: var(--accent); }
+/* Visual Chain-of-Custody Flow */
+.traceFlowWrap {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+.traceFlow {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+}
 
-.traceSection { margin-top: 16px; }
+.traceNode {
+  min-width: 0;
+  flex: 1 1 0;
+  max-width: 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+}
+.traceNodeLabel {
+  color: var(--text-tertiary);
+  font: 500 10px var(--font-mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traceNodeMain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.traceNodeMain strong { color: var(--text-primary); font-weight: 600; }
+.traceNodeSub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  min-width: 0;
+}
+.traceNodeSub a code { color: var(--text-secondary); font-size: 11px; }
+.traceMuted { color: var(--text-secondary); font-size: 12px; }
+
+.traceNode.wallet { flex: 1.12 1 0; max-width: 224px; }
+.traceNode.wallet.strongest {
+  border-color: rgba(240, 113, 120, .26);
+  background: var(--bg-input);
+}
+.traceNode.wallet.probable {
+  border-color: rgba(255, 197, 61, .24);
+  background: var(--bg-input);
+}
+.traceNode.crowd {
+  border-color: var(--trace-safe-line);
+  background: var(--bg-input);
+}
+.traceShieldIcon { width: 16px; height: 16px; flex: none; color: var(--positive); }
+
+/* Center pool hop */
+.traceNode.pool {
+  flex: 0 0 auto;
+  min-width: 146px;
+  max-width: 176px;
+  align-items: center;
+  text-align: center;
+  padding: 12px 14px;
+  background: var(--bg-elevated);
+  border-color: var(--border-default);
+}
+.traceNode.pool.strongest { border-color: var(--trace-danger-line); }
+.traceNode.pool.probable { border-color: var(--accent-line); }
+.traceNode.pool.hidden { border-color: var(--trace-safe-line); }
+.tracePoolTop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.tracePoolAmount {
+  color: var(--text-primary);
+  font: 600 15px var(--font-mono);
+  letter-spacing: -.02em;
+  white-space: nowrap;
+}
+.traceLagPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, .05);
+  color: var(--text-secondary);
+  font: 500 11px var(--font-mono);
+  white-space: nowrap;
+}
+.traceLagPill.hot {
+  background: var(--trace-danger-tint);
+  border: 1px solid var(--trace-danger-line);
+  color: var(--trace-danger);
+}
+.traceNode.pool.probable .traceLagPill.hot {
+  background: var(--accent-tint);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.traceLagPill.calm {
+  background: var(--trace-safe-tint);
+  color: var(--positive);
+}
+
+/* Branded CEX / Casino / Bridge / DEX Wing Nodes */
+.traceNode.entity {
+  flex: 1 1 0;
+  max-width: 224px;
+  border-color: color-mix(in srgb, var(--entity-color, var(--border-default)) 34%, transparent);
+  background: var(--bg-input);
+}
+.traceNodeTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.traceEntityBrand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.traceEntityBrandText {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  flex: 1;
+}
+.traceEntityBrandText strong {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traceEntityBrandText small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traceEntityTx {
+  flex: none;
+  width: 18px !important;
+  height: 18px;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text-tertiary);
+}
+.traceEntityTx:hover { background: var(--bg-hover); }
+.traceEntityExtras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.traceMiniEntity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 3px !important;
+  border: 1px solid color-mix(in srgb, var(--entity-color, var(--text-tertiary)) 26%, transparent);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .28);
+  color: var(--text-secondary) !important;
+  font-size: 10.5px;
+}
+.traceMiniEntity:hover { color: var(--text-primary) !important; border-color: color-mix(in srgb, var(--entity-color, #fff) 50%, transparent); }
+.traceMiniEntity .entityLogo { width: 12px; height: 12px; }
+
+/* Directional connectors between flow nodes */
+.traceBeam {
+  flex: 0 0 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.traceBeam i {
+  position: relative;
+  width: 100%;
+  height: 1.5px;
+  background: var(--border-strong);
+}
+.traceBeam i::after {
+  content: "";
+  position: absolute;
+  top: -3.25px;
+  right: -1px;
+  border: 4px solid transparent;
+  border-right: 0;
+  border-left: 6px solid var(--border-strong);
+}
+.traceBeam.core.strongest i { background: var(--trace-danger); }
+.traceBeam.core.strongest i::after { border-left-color: var(--trace-danger); }
+.traceBeam.core.probable i { background: var(--accent); }
+.traceBeam.core.probable i::after { border-left-color: var(--accent); }
+.traceBeam.core.hidden i {
+  height: 0;
+  background: transparent;
+  border-top: 1.5px dashed rgba(134, 194, 157, .45);
+}
+.traceBeam.core.hidden i::after { border-left-color: rgba(134, 194, 157, .55); top: -4.75px; }
+.traceBeam.wing { flex-basis: 20px; }
+.traceBeam.wing i { background: var(--border-default); }
+.traceBeam.wing i::after { border-left-color: var(--text-tertiary); }
+
+.traceFlowFoot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-align: center;
+}
+.traceTrailPulse { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.traceTrailPulse svg { width: 12px; height: 12px; }
+
+/* DarkSol payoff CTA strip */
+.traceCta {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.traceCta.exposed { border-color: var(--border-default); }
+.traceCta.hidden { border-color: var(--border-subtle); }
+.traceCtaCopy { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.traceCtaCopy strong { color: var(--text-primary); font-size: 13.5px; font-weight: 600; }
+.traceCtaCopy span { color: var(--text-secondary); font-size: 12.5px; line-height: 1.45; }
+.traceCtaButton { width: auto; flex: none; height: 38px; padding: 0 18px; font-size: 13px; white-space: nowrap; }
+
+/* Unified collapsible forensic drawers */
+.traceDrawers { display: grid; gap: 8px; margin-top: 14px; }
+.panel.traceAccordion { padding: 0; overflow: hidden; }
+.traceAccordionHead {
+  width: 100%;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  transition: background-color .15s;
+}
+.traceAccordionHead:hover { background: var(--bg-hover); }
+.traceAccordionTitle { font-size: 13.5px; font-weight: 500; }
+.traceAccordionSummary {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font: 12px var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  text-align: right;
+}
+.traceAccordionChevron {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--text-tertiary);
+  transition: transform .18s var(--ease), color .15s;
+}
+.traceAccordion.open .traceAccordionChevron { transform: rotate(180deg); color: var(--text-secondary); }
+.traceAccordionBody {
+  padding: 14px 18px 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.traceAccPills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.traceAccPills em {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-style: normal;
+  font-size: 11.5px;
+}
+.traceAccPills em i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.traceAccPills em.strongest { color: var(--trace-danger); }
+.traceAccPills em.probable { color: var(--accent); }
+.traceAccPills em.muted { color: var(--text-tertiary); }
+.traceAccLogo { display: inline-flex; align-items: center; }
+.traceAccLogo .entityLogo { width: 16px; height: 16px; }
+
+/* Sections & tables inside drawers */
+.traceSection { margin-top: 14px; }
 .panel.traceSection { padding: 18px 20px 20px; }
 .traceSectionHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
 .traceSectionHead > span { color: var(--text-tertiary); font: 12px var(--font-mono); }
+
 .traceLegend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; color: var(--text-tertiary); font-size: 12px; white-space: nowrap; }
 .traceLegend li { display: inline-flex; align-items: center; gap: 6px; }
 .traceDot { display: inline-block; width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; }
@@ -1901,8 +2297,8 @@ label.privRow { cursor: pointer; }
 .traceDot.change { box-shadow: inset 0 0 0 1.5px var(--text-tertiary); }
 .traceDot.match { background: var(--accent); box-shadow: none; }
 
-/* Log time axis: the newest transactions before the withdrawal (right end). */
-.traceStrip { position: relative; height: 52px; margin: 22px 6px 4px; }
+/* Log time axis */
+.traceStrip { position: relative; height: 52px; margin: 18px 6px 4px; }
 .traceStripAxis { position: absolute; top: 18px; right: 0; left: 0; height: 1px; background: var(--border-default); }
 .traceStripTick { position: absolute; top: 12px; width: 1px; height: 13px; background: var(--border-subtle); }
 .traceStripTick small { position: absolute; top: 18px; left: 50%; color: var(--text-tertiary); font: 11px var(--font-mono); white-space: nowrap; transform: translateX(-50%); }
@@ -1912,83 +2308,404 @@ label.privRow { cursor: pointer; }
 .traceStrip > .traceDot { position: absolute; top: 15px; margin-left: -3.5px; }
 .traceStrip > .traceDot.match { z-index: 1; }
 
-.traceTable { margin-top: 14px; }
-.traceRow { min-height: 40px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, .7fr); align-items: center; gap: 12px; padding: 6px 8px; border-top: 1px solid var(--border-subtle); }
+.traceTable { margin-top: 12px; }
+.traceRow { min-height: 38px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, .7fr); align-items: center; gap: 12px; padding: 6px 8px; border-top: 1px solid var(--border-subtle); }
 .traceTable.candidates .traceRow { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.05fr) minmax(0, 1.35fr) minmax(0, .65fr); }
-.traceTable.relationships .traceRow { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, .65fr); }
+.traceTable.trail .traceRow { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, .75fr); }
+.traceTable.trail .traceRow:first-child { border-top: 0; }
 .traceTable.activity .traceRow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, .8fr); }
 .traceTable.activity .traceRow:first-child { border-top: 0; }
-.traceRelNotice { max-width: 680px; margin: 10px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
-.traceRelNotice .traceAddress, .traceRelNotice a { vertical-align: middle; }
-.traceRelDetail { min-width: 0; display: grid; gap: 2px; }
-.traceRelFraming { color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
-.traceRow.head { min-height: 32px; border-top: 0; color: var(--text-tertiary); font-size: 11px; }
+.traceRow.head { min-height: 30px; border-top: 0; color: var(--text-tertiary); font-size: 11px; }
 .traceRow.match { background: var(--accent-tint); box-shadow: inset 2px 0 var(--accent); }
 .traceRow > :last-child { text-align: right; }
 .traceRow code { color: var(--text-secondary); font-size: 12px; }
 .traceWhy { color: var(--text-secondary); font-size: 12px; }
 .traceRow.match .traceWhy { color: var(--text-primary); }
-/* Candidate tiers: red for the strongest, amber for probable, grey for possible. */
-.traceTierCounts { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
-.traceTierCounts li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px 6px 10px; border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; }
-.traceTierCounts b { color: var(--text-primary); font: 500 15px var(--font-mono); }
+
+/* Candidate tiers */
+.traceTierCounts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.traceTierCounts li { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 9px; border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-secondary); font-size: 12px; }
+.traceTierCounts b { color: var(--text-primary); font: 500 14px var(--font-mono); }
 .traceTierCounts li:is(.strongest, .probable) b { color: var(--tier); }
 .traceTierCounts i, .traceTierHead i { width: 7px; height: 7px; border-radius: 50%; background: var(--tier); }
-:is(.traceTierCounts li, .traceTier).strongest { --tier: var(--negative); }
+:is(.traceTierCounts li, .traceTier).strongest { --tier: var(--trace-danger); }
 :is(.traceTierCounts li, .traceTier).probable { --tier: var(--accent); }
 :is(.traceTierCounts li, .traceTier).possible { --tier: var(--text-tertiary); }
-.traceTierHead { padding: 14px 8px 6px; border-top: 1px solid var(--border-subtle); }
+.traceTierHead { padding: 12px 8px 6px; border-top: 1px solid var(--border-subtle); }
 .traceTierHead > span { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: 12px; font-weight: 500; }
 .traceTierHead small { color: var(--text-tertiary); font-size: 11px; font-weight: 400; }
-.traceTier.strongest .traceRow { background: var(--negative-tint); box-shadow: inset 2px 0 var(--negative); }
+.traceTier.strongest .traceRow { background: var(--trace-danger-tint); box-shadow: inset 2px 0 var(--trace-danger); }
 .traceTier.strongest .traceWhy { color: var(--text-primary); }
 .traceKind { min-width: 0; display: inline-flex; align-items: center; gap: 8px; }
 .traceKind em { color: var(--accent); font-size: 12px; font-style: normal; }
-.traceMore { margin-top: 14px; }
+.traceMore { margin-top: 12px; }
 .traceMore svg { width: 14px; height: 14px; }
-.traceInlineError { margin: 14px 0 0; }
+.traceInlineError { margin: 12px 0 0; }
 
-.traceDetails { margin-top: 20px; padding: 0 4px; }
-.traceDetails summary { width: fit-content; color: var(--text-tertiary); font-size: 12px; cursor: pointer; }
-.traceDetails summary:hover { color: var(--text-secondary); }
-.traceDetails dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 14px 0 0; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
-.traceDetails dt { color: var(--text-tertiary); font-size: 11px; }
-.traceDetails dd { margin: 5px 0 0; font: 500 13px var(--font-mono); overflow-wrap: anywhere; }
-.traceDetails dl small { display: block; margin-top: 4px; color: var(--text-tertiary); font-size: 11px; line-height: 1.5; }
-.traceDetails h3 { margin-top: 22px; font-size: 13px; }
-.traceDetails ul { margin: 10px 0 0; padding: 0; list-style: none; }
-.traceDetails li { padding: 9px 0; border-top: 1px solid var(--border-subtle); color: var(--text-tertiary); font-size: 12px; line-height: 1.6; }
-.traceDetails li strong { color: var(--text-primary); font-weight: 500; }
+/* Wallet trail drawer groups */
+.traceTrailGroup + .traceTrailGroup { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+.traceTrailGroupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.traceTrailGroupHead > span { color: var(--text-tertiary); font: 500 11px var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
+.traceTrailGroup .traceTable { margin-top: 4px; }
+
+/* Forensic overview inside How this was checked drawer */
+.traceHowGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.traceHowGrid > div {
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+.traceHowGrid h3 { font-size: 12.5px; font-weight: 500; color: var(--text-primary); }
+.traceHowGrid p { margin: 6px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+.traceHowFoot {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+.traceHowFoot a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.traceHowFoot a:hover { color: var(--text-primary); }
+.traceHowFoot a svg { width: 12px; height: 12px; }
+
+/* Landing connected-wallet shortcut + coverage note */
+.traceWalletQuick {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.traceMyWallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: border-color .15s, background-color .15s;
+}
+.traceMyWallet:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+.traceMyWallet:disabled { opacity: .6; cursor: default; }
+.traceMyWallet svg { width: 14px; height: 14px; color: var(--text-secondary); flex: none; }
+.traceMyWallet code { font: 500 12px var(--font-mono); color: var(--text-secondary); }
+.traceLandingHint {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Back-to-wallet link when drilling into a tx from a wallet scan */
+.traceBackLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color .15s;
+}
+.traceBackLink:hover { color: var(--text-primary); }
+.traceBackLink svg { width: 13px; height: 13px; flex: none; }
+.traceBackLink code { font: 500 12px var(--font-mono); color: var(--text-primary); }
+
+/* Wallet Exposure View */
+.tracePoolStack {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tracePoolStack::after {
+  content: "·";
+  margin-left: 4px;
+  color: var(--text-tertiary);
+}
+.traceWalletSection {
+  margin-top: 14px;
+  padding: 16px 20px 18px;
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+.traceWalletHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 12px;
+}
+.traceWalletTitle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.traceWalletTitle h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.traceWalletTitle span {
+  font: 500 12px var(--font-mono);
+  color: var(--text-tertiary);
+}
+.traceWalletFilters {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+.traceWalletFilters button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color .15s, color .15s;
+}
+.traceWalletFilters button span {
+  font: 500 11px var(--font-mono);
+  color: var(--text-tertiary);
+}
+.traceWalletFilters button:hover { color: var(--text-primary); }
+.traceWalletFilters button.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.traceWalletFilters button.active span { color: var(--text-secondary); }
+
+.traceWalletRows {
+  display: grid;
+  gap: 6px;
+}
+.traceWalletRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 82px minmax(140px, 165px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  text-align: left;
+  transition: border-color .15s, background-color .15s;
+}
+.traceWalletRow:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+.traceWalletRow.strongest { border-color: rgba(240, 113, 120, .2); }
+.traceWalletRow.strongest:hover { border-color: var(--trace-danger-line); }
+
+.traceRowStatus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font: 600 10px var(--font-mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.traceRowStatus.strongest {
+  border-color: var(--trace-danger-line);
+  background: var(--trace-danger-tint);
+  color: var(--trace-danger);
+}
+.traceRowStatus.probable {
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.traceRowStatus.hidden {
+  border-color: var(--trace-safe-line);
+  background: var(--trace-safe-tint);
+  color: var(--positive);
+}
+
+.traceWalletAmt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.traceWalletAmt strong {
+  font: 600 13px var(--font-mono);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.traceWalletFlow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+.traceWalletFlow code {
+  font: 500 12px var(--font-mono);
+  color: var(--text-primary);
+}
+.traceRowLag {
+  font: 500 11px var(--font-mono);
+  font-style: normal;
+  color: var(--text-tertiary);
+  padding: 1px 6px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  white-space: nowrap;
+}
+.traceRowLag.hot {
+  border-color: var(--trace-danger-line);
+  background: var(--trace-danger-tint);
+  color: var(--trace-danger);
+}
+
+.traceWalletEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: end;
+  white-space: nowrap;
+}
+.traceWalletEnd time {
+  font: 400 11.5px var(--font-mono);
+  color: var(--text-tertiary);
+}
+.traceWalletArrow {
+  width: 14px;
+  height: 14px;
+  color: var(--text-tertiary);
+  transition: color .15s, transform .15s;
+}
+.traceWalletRow:hover .traceWalletArrow {
+  color: var(--text-primary);
+  transform: translateX(2px);
+}
+.traceWalletNote {
+  margin: 12px 0 0;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+@media (max-width: 880px) {
+  .traceFlow { flex-direction: column; align-items: stretch; }
+  .traceNode, .traceNode.pool, .traceNode.entity { max-width: none; flex: none; }
+  .traceNode.pool { flex-direction: row; justify-content: space-between; text-align: left; }
+  .traceBeam, .traceBeam.wing { flex: 0 0 20px; width: 100%; height: 20px; }
+  .traceBeam i { width: 1.5px; height: 100%; }
+  .traceBeam.core.hidden i { width: 0; height: 100%; border-top: 0; border-left: 1.5px dashed rgba(134, 194, 157, .45); }
+  .traceBeam i::after {
+    top: auto;
+    right: auto;
+    bottom: -1px;
+    left: -3.25px;
+    border: 4px solid transparent;
+    border-bottom: 0;
+    border-top: 6px solid var(--border-strong);
+  }
+  .traceBeam.core.strongest i::after { border-left-color: transparent; border-top-color: var(--trace-danger); }
+  .traceBeam.core.probable i::after { border-left-color: transparent; border-top-color: var(--accent); }
+  .traceBeam.core.hidden i::after { border-left-color: transparent; border-top-color: rgba(134, 194, 157, .55); left: -4.75px; }
+  .traceBeam.wing i::after { border-left-color: transparent; border-top-color: var(--text-tertiary); }
+}
 
 @media (max-width: 760px) {
-  .traceHeader { padding: 28px 0 18px; }
-  .traceClues { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .traceDetails dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app > main > .tracePage { padding-top: 20px; }
+  .app > main > .tracePage.landing { padding-top: 28px; }
+  .traceHeader h1 { font-size: 23px; }
+  .traceHeroHead h2 { font-size: 22px; }
+  .traceHowGrid { grid-template-columns: 1fr; }
+  .traceCta { flex-direction: column; align-items: flex-start; }
+  .traceCtaButton { width: 100%; }
+  .traceWalletRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "status end"
+      "amt amt"
+      "flow flow";
+    gap: 6px 10px;
+  }
+  .traceRowStatus { grid-area: status; }
+  .traceWalletAmt { grid-area: amt; }
+  .traceWalletFlow { grid-area: flow; }
+  .traceWalletEnd { grid-area: end; }
 }
+
 @media (max-width: 600px) {
-  .traceSummary, .panel.traceSection { padding-right: 16px; padding-left: 16px; }
-  .traceCluesBlock { margin-right: -16px; margin-left: -16px; padding-right: 16px; padding-left: 16px; }
-  .traceVerdict h2 { font-size: 19px; }
-  /* The pair stacks: deposit, then the gap, then the withdrawal. */
-  .traceLeadFlow { grid-template-columns: 1fr; gap: 10px; }
-  .traceLeadNode.end { justify-items: start; text-align: left; }
-  .traceLeadGap { justify-items: start; grid-template-columns: auto auto; gap: 10px; }
-  .traceLeadGap i { display: none; }
-  /* Deposit and wallet stacked on the left, reason and time on the right. */
+  .traceHero, .panel.traceSection, .panel.traceWalletSection { padding-right: 16px; padding-left: 16px; }
+  .traceAccordionHead, .traceAccordionBody { padding-right: 14px; padding-left: 14px; }
+  .traceNode.pool { flex-wrap: wrap; gap: 6px 10px; }
   .traceRow, .traceTable.activity .traceRow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "a c" "b d"; gap: 4px 12px; padding: 8px; }
   .traceRow > :nth-child(1) { grid-area: a; }
   .traceRow > :nth-child(2) { grid-area: b; }
   .traceRow > :nth-child(3) { grid-area: c; text-align: right; }
   .traceRow > :nth-child(4) { grid-area: d; }
   .traceTable.activity .traceRow { grid-template-areas: "a c" "b c"; }
-  /* A candidate's clue can be long, so it takes its own line under the wallet and deposit. */
-  .traceTable.candidates .traceRow, .traceTable.relationships .traceRow { grid-template-areas: "a d" "b b" "c c"; }
-  .traceTable.candidates .traceRow > :nth-child(3), .traceTable.relationships .traceRow > :nth-child(3) { text-align: left; }
-  .traceTable.candidates .traceRow > :nth-child(4), .traceTable.relationships .traceRow > :nth-child(4) { text-align: right; }
-  .traceMetaEntities { margin-left: 0; }
+  .traceTable.candidates .traceRow, .traceTable.trail .traceRow { grid-template-areas: "a d" "b b" "c c"; }
+  .traceTable.candidates .traceRow > :nth-child(3), .traceTable.trail .traceRow > :nth-child(3) { text-align: left; }
+  .traceTable.candidates .traceRow > :nth-child(4), .traceTable.trail .traceRow > :nth-child(4) { text-align: right; }
   .traceRow.head { display: none; }
   .traceRow > span:empty { display: none; }
 }
+
 @media (max-width: 430px) {
   .traceSearchRow { flex-direction: column; }
   .traceSearchRow .paymentPrimary { width: 100%; }

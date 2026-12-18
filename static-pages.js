@@ -53,28 +53,18 @@ ${LINKS}`,
     path: '/trace',
     file: 'trace.html',
     title: 'Trace a withdrawal – DarkSol',
-    description: 'See which wallets could have funded a Privacy Cash or Cloak withdrawal: the strongest, probable and possible candidates.',
+    description: 'See how easily a Solana privacy pool withdrawal can be traced back to its depositor using public on-chain data.',
     body: `
 <h1>Trace a privacy-pool withdrawal</h1>
-<p>The DarkSol Trace page is a free red-team tool. Paste the transaction hash or Solscan link of a withdrawal from the Privacy Cash or Cloak pools on Solana, and it does what a chain analyst would, using only public on-chain data: it works out which depositor wallet most likely paid for the withdrawal, and how many others could have. Paste a deposit instead to see the withdrawals its wallet is the candidate for.</p>
-<h2>What a report shows</h2>
+<p>The DarkSol Trace page is a free public-data forensic tool. Paste the transaction hash or Solscan link of a withdrawal from Privacy Cash, Cloak or Umbra v2 on Solana to see how easily public timing, amount, and pool patterns can link it back to its depositor — along with surrounding exchanges, casinos, bridges, and DEXs.</p>
+<h2>What a trace shows</h2>
 <ul>
-  <li>Verdict: one strongest candidate, several probable candidates, or hidden among N wallets.</li>
-  <li>Public clues: a same-amount deposit right before the withdrawal, how busy the pool was, how common the amount is.</li>
-  <li>Candidates: the wallets that could have paid, as strongest, probable and possible.</li>
+  <li>Verdict: Exposed, Likely exposed, or Unlinked.</li>
+  <li>Visual flow: depositor, pool hop, recipient, and adjacent known public services.</li>
+  <li>Candidates: depositor wallets ranked from strongest to possible.</li>
 </ul>
-<h2>Linking rules that single out one wallet</h2>
-<ul>
-  <li>Own signature: the withdrawal was signed by the depositor's own wallet.</li>
-  <li>Paid back to itself: the money went back to the wallet that deposited it.</li>
-  <li>Only wallet with enough: only one wallet had enough left in the pool to pay for it.</li>
-  <li>Emptied the wallet: it took exactly what one wallet had left in the pool.</li>
-  <li>Same amount: it took exactly what one wallet deposited, and no other deposit has that amount.</li>
-  <li>Pair emptied the wallet: together with an earlier withdrawal, it emptied one wallet exactly.</li>
-  <li>Proof right after deposit: its proof was made right after one wallet deposited exactly this amount.</li>
-</ul>
-<h2>Limits</h2>
-<p>DarkSol indexes every deposit, withdrawal and note in the Privacy Cash and Cloak pools for SOL, USDC and USDT, and rebuilds each pool from its first note, checked against on-chain proofs. Amounts inside notes are hidden, spent notes cannot be identified, and only the last hop is analysed. A suspected link is an inference, not proof of ownership, and finding no link does not prove anonymity.</p>
+<h2>Scope</h2>
+<p>DarkSol analyzes public Solana data only and does not break zero-knowledge cryptography. A match is a forensic inference, not proof of ownership, and finding no match does not guarantee anonymity.</p>
 ${LINKS}`,
   },
   {

@@ -2176,7 +2176,7 @@ function App() {
     window.addEventListener('keydown', closeOnEscape)
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener('keydown', closeOnEscape) }
   }, [drawerOpen])
-  function navigate(to) { window.history.pushState({}, '', to); setView(getPage()); setPath(window.location.pathname) }
+  function navigate(to, state = {}) { window.history.pushState(state, '', to); setView(getPage()); setPath(window.location.pathname) }
   function openAnalytics(id = protocol) { setProtocol(id); setSelectedEstimate(null); if (view !== 'analytics') navigate('/analytics') }
   function closeDrawer() { setDrawerOpen(false) }
   function launchApp(event) { event.preventDefault(); closeDrawer(); navigate('/') }
@@ -2195,8 +2195,8 @@ function App() {
   if (view === 'analytics') return <div className={`analyticsApp${drawerOpen ? ' drawerOpen' : ''}`}>{mobileNav}<main className="analyticsMain"><ProtocolDashboard protocol={protocol} selectedEstimate={selectedEstimate} onSelectProtocol={openAnalytics} onLaunchApp={launchApp} /><footer className="socialFoot">{xLink}{telegramLink}{githubLink}</footer></main>{walletPicker}</div>
   if (view === 'checkout') return <div className={`app ${sidebarOpen ? 'sidebarOpen' : 'sidebarClosed'}${drawerOpen ? ' drawerOpen' : ''}`}>{mobileNav}<main><PaymentCheckout key={path} paymentId={path.split('/')[2] || ''} walletSession={walletSession} /></main>{walletMenu}{walletPicker}</div>
   return <div className={`app ${sidebarOpen ? 'sidebarOpen' : 'sidebarClosed'}${drawerOpen ? ' drawerOpen' : ''}`}>{mobileNav}<main>{view === 'payments' ? <PaymentLinksPage walletSession={walletSession} />
-    // Not decoded: a hash is plain base58, and a malformed escape would throw. TracePage parses it before any request.
-    : view === 'trace' ? <TracePage key={path} signature={path.split('/')[2] || ''} onTrace={(signature) => { track('send_action', { action: 'trace_submitted', cohort: sessionCohort().cohort }); navigate(`/trace/${signature}`) }} />
+    // Not decoded: a hash or wallet address is plain base58, and a malformed escape would throw. TracePage parses it before any request.
+    : view === 'trace' ? <TracePage key={path} signature={path.split('/')[2] || ''} walletSession={walletSession} onTrace={(target, opts) => { track('send_action', { action: 'trace_submitted', cohort: sessionCohort().cohort }); navigate(`/trace/${target}`, opts?.fromWallet ? { fromWallet: opts.fromWallet } : {}) }} onSend={() => { track('send_action', { action: 'trace_to_send', cohort: sessionCohort().cohort }); navigate('/') }} />
     : <PrivacyHome walletSession={walletSession} settings={sendSettings} />}</main>{walletMenu}{walletPicker}
     <SendSettings open={settingsOpen} settings={sendSettings} onChange={setSendSettings} onClose={() => setSettingsOpen(false)} /><Onboarding wallet={walletSession.wallet} ready={view === 'home'} /></div>
 }
