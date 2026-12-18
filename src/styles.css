@@ -1795,7 +1795,6 @@ label.privRow { cursor: pointer; }
 }
 .traceHeader { padding: 0 0 24px; text-align: center; }
 .traceHeader h1 { font-size: 28px; font-weight: 600; letter-spacing: -.025em; }
-.traceSub { margin: 8px 0 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; }
 
 .traceSearch { width: min(100%, 640px); margin: 0 auto 24px; }
 .traceSearch.compact { width: 100%; margin: 0 0 16px; }
@@ -1812,12 +1811,33 @@ label.privRow { cursor: pointer; }
   outline: none;
   transition: border-color .15s;
 }
-.traceSearch.compact .traceSearchRow input,
-.traceSearch.compact .traceSearchRow .paymentPrimary { height: 40px; }
+.traceSearch.compact .traceSearchRow input { height: 40px; }
 .traceSearchRow input::placeholder { color: var(--text-tertiary); font-family: var(--font-ui); }
 .traceSearchRow input:focus { border-color: var(--border-active); }
 .traceSearchRow input[aria-invalid=true] { border-color: var(--trace-danger-line); }
 .traceSearchRow .paymentPrimary { width: auto; flex: none; padding: 0 20px; }
+.traceSearchRow .traceCompactSubmit {
+  height: 40px;
+  flex: none;
+  padding: 0 16px;
+  border-color: var(--border-default);
+  background: rgba(255, 255, 255, .055);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.traceSearchRow .traceCompactSubmit:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, .1);
+  color: var(--text-primary);
+}
+.traceSearchRow .traceCompactSubmit:active:not(:disabled) {
+  background: rgba(255, 255, 255, .13);
+  color: var(--text-primary);
+}
+.traceSearchRow .traceCompactSubmit:disabled {
+  opacity: .45;
+}
 .traceExamples { min-height: 30px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; color: var(--text-tertiary); font-size: 12px; }
 .traceExamples > span { margin-right: 2px; }
 .traceExamples button {
@@ -2999,7 +3019,8 @@ label.privRow { cursor: pointer; }
 
 @media (max-width: 430px) {
   .traceSearchRow { flex-direction: column; }
-  .traceSearchRow .paymentPrimary { width: 100%; }
+  .traceSearchRow .paymentPrimary,
+  .traceSearchRow .traceCompactSubmit { width: 100%; }
 }
 
 /* ==========================================================================
