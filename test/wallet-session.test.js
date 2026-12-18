@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Keypair, SystemProgram, Transaction, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
-import { noWalletLinks, standardProvider } from '../src/wallet-session.js'
+import { COHORT_STORAGE_KEY, resetProductEventsForTest } from '../src/product-events.js'
+import { noWalletLinks, reportSessionStarted, reportWalletSessionActive, restoreRememberedWallet, standardProvider } from '../src/wallet-session.js'
 
 test('with no wallet, a phone opens this very page inside a wallet app; a computer gets where to install one', () => {
   const page = 'https://darksol.app/pay/abc?x=1#top'
@@ -74,4 +75,121 @@ test('a Wallet Standard wallet behaves like the injected provider the app signs 
   provider.off('disconnect', onDisconnect)
   emit([])
   assert.equal(changes.length, 2)
+})
+
+function setupBrowser(t) {
+  const store = new Map()
+  const localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+    clear: () => store.clear(),
+  }
+  const env = { location: { hostname: 'darksol.app', href: 'https://darksol.app/' }, navigator: {}, localStorage }
+  for (const [key, value] of Object.entries(env)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value, configurable: true })
+    t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key])
+  }
+  const requests = []
+  t.mock.method(globalThis, 'fetch', async (url) => { requests.push(new URL(`https://darksol.app${url}`).searchParams) })
+  resetProductEventsForTest()
+  t.after(resetProductEventsForTest)
+  return { localStorage, requests }
+}
+
+test('silent auto-reconnect emits wallet_session_active and connected session_started without leaking addresses', async (t) => {
+  const { localStorage, requests } = setupBrowser(t)
+  const day1 = '2026-12-10'
+  const day4 = Date.parse('2026-12-14T10:00:00Z')
+  localStorage.setItem(COHORT_STORAGE_KEY, JSON.stringify({ connected: true, sent: false, firstDay: day1, lastDay: day1 }))
+
+  const { wallet, signer } = fakeWallet()
+  const provider = standardProvider(wallet)
+  const choice = { name: 'Phantom', icon: null, provider }
+  let available = false, connectedChoice = null, settledValue = null, registerCb = null
+  const stop = restoreRememberedWallet({
+    rememberedName: 'Phantom',
+    findChoice: (name) => (available && name === 'Phantom' ? choice : null),
+    onConnected: (c) => { connectedChoice = c; reportWalletSessionActive(c.name, 'silent_reconnect', day4) },
+    onSettled: (connected) => { settledValue = connected; reportSessionStarted('home', connected, day4) },
+    subscribeRegister: (cb) => { registerCb = cb; return () => { registerCb = null } },
+    timeoutMs: 1500,
+  })
+  assert.equal(settledValue, null)
+
+  // Wallet registers asynchronously and silent reconnect succeeds.
+  available = true
+  registerCb()
+  // Wait for async silent connect microtask.
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  stop()
+
+  assert.equal(connectedChoice, choice)
+  assert.equal(settledValue, true)
+  const events = requests.map((p) => Object.fromEntries(p.entries()))
+  assert.deepEqual(events, [
+    { e: 'wallet_session_active', wallet: 'phantom', connect_kind: 'silent_reconnect', cohort: 'returning_wallet', return_gap: '2_7d' },
+    { e: 'session_started', cohort: 'returning_wallet', return_gap: '2_7d', page: 'home', wallet_state: 'connected' },
+  ])
+  // Wallet address must never appear anywhere in tracked params.
+  assert.equal(JSON.stringify(events).includes(signer.publicKey.toBase58()), false)
+
+  // A subsequent manual reconnect in the same page load is deduplicated by `once: true`.
+  reportWalletSessionActive('Phantom', 'manual', day4)
+  assert.equal(requests.length, 2)
+})
+
+test('restoreRememberedWallet settles disconnected when unremembered, unauthorized or timed out', async (t) => {
+  const { requests } = setupBrowser(t)
+  const now = Date.parse('2026-12-18T10:00:00Z')
+
+  // 1. No remembered wallet settles immediately as disconnected.
+  let settled = null
+  restoreRememberedWallet({
+    rememberedName: null,
+    findChoice: () => null,
+    onConnected: () => { throw new Error('should not connect') },
+    onSettled: (connected) => { settled = connected; reportSessionStarted('analytics', connected, now) },
+  })
+  assert.equal(settled, false)
+  assert.deepEqual(Object.fromEntries(requests[0].entries()), {
+    e: 'session_started', cohort: 'new', return_gap: 'first_visit', page: 'analytics', wallet_state: 'disconnected',
+  })
+
+  // 2. Unauthorized silent connect settles as disconnected.
+  let failedSettled = null
+  restoreRememberedWallet({
+    rememberedName: 'Solflare',
+    findChoice: () => ({ name: 'Solflare', provider: { isConnected: false, connect: async () => { throw new Error('not trusted') } } }),
+    onConnected: () => { throw new Error('should not connect') },
+    onSettled: (connected) => { failedSettled = connected },
+    subscribeRegister: () => () => {},
+  })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(failedSettled, false)
+
+  // 3. Wallet never registers -> fallback timer settles as disconnected.
+  let timedOut = null, scheduledFn = null
+  const cleanup = restoreRememberedWallet({
+    rememberedName: 'Backpack',
+    findChoice: () => null,
+    onConnected: () => { throw new Error('should not connect') },
+    onSettled: (connected) => { timedOut = connected },
+    subscribeRegister: () => () => {},
+    setTimer: (fn) => { scheduledFn = fn; return 42 },
+    clearTimer: () => {},
+  })
+  assert.equal(timedOut, null)
+  scheduledFn()
+  assert.equal(timedOut, false)
+  cleanup()
+
+  // 4. Manual connect emits wallet_session_active with connect_kind: manual and marks cohort connected.
+  resetProductEventsForTest()
+  requests.length = 0
+  reportWalletSessionActive('Solflare', 'manual', now)
+  assert.deepEqual(Object.fromEntries(requests[0].entries()), {
+    e: 'wallet_session_active', wallet: 'solflare', connect_kind: 'manual', cohort: 'returning_visitor', return_gap: 'same_day',
+  })
 })

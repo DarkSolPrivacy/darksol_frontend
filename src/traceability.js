@@ -152,6 +152,9 @@ export const REASON_TITLES = {
   ANCESTRY_UNRESOLVED: 'Only the last hop is analysed.',
   SAME_SLOT_ORDER_UNKNOWN: 'The order within one slot is not known for every transaction.',
   ENRICHMENT_NOT_PERFORMED: 'Wallet relationships are not analysed.',
+  ENRICHMENT_PARTIAL: 'Recipient history is partly fetched.',
+  ENRICHMENT_TRUNCATED: 'Only the newest recipient transactions were scanned.',
+  RELATIONSHIP_NOT_OWNERSHIP: 'Public interactions are not proof of ownership.',
   DEPLOYMENT_BEHAVIOUR_VERIFIED: 'Older program versions are verified by replay, not by a reproducible build.',
   'cloakc:DEPLOYMENT_BEHAVIOUR_VERIFIED': 'Program versions are verified by replay, not by a reproducible build.',
   'umbrav2:DEPLOYMENT_BEHAVIOUR_VERIFIED': 'Program versions are verified by replay, not by a reproducible build.',
@@ -167,6 +170,9 @@ export const LIMIT_TEXT = {
   ANCESTRY_UNRESOLVED: 'A possible source may itself be change from an earlier private transfer. Where that money first came from is not followed.',
   SAME_SLOT_ORDER_UNKNOWN: 'For some transactions in the same slot as the withdrawal, which came first is not known; they are left out.',
   ENRICHMENT_NOT_PERFORMED: 'Apart from the recipient being the depositor itself, the recipient’s other transactions (who funded it, where it sends) are not checked yet.',
+  ENRICHMENT_PARTIAL: 'Some transactions in the recipient’s 30-day window were unavailable from the provider or are still being collected.',
+  ENRICHMENT_TRUNCATED: 'The recipient had more than 200 transactions in the 30 days before this withdrawal; only the newest 200 were scanned. The candidate count does not depend on this scan.',
+  RELATIONSHIP_NOT_OWNERSHIP: 'One-hop interactions show public transfers and signers before this withdrawal, never ownership. Exchanges, casinos, cards, relayers and routers are shared by many unrelated users.',
   DEPLOYMENT_BEHAVIOUR_VERIFIED: 'The current program matches its published source. Earlier versions are checked by replaying every transaction they made, not by rebuilding them.',
   'cloakc:DEPLOYMENT_BEHAVIOUR_VERIFIED': 'No Cloak program version has a reproducible build. Each is checked by replaying every transaction it made.',
   PROGRAM_SOURCE_UNAVAILABLE: 'Cloak publishes neither its program nor its circuit. What its instructions do is read from the chain, and the order of its notes is checked by replaying the whole pool against the live account.',
@@ -178,7 +184,8 @@ export const LIMIT_TEXT = {
 
 // Codes that never block a report: the limits every report states.
 export const DISCLOSURES = new Set(['HIDDEN_VALUE', 'DUMMY_INDISTINGUISHABLE', 'NULLIFIER_UNMAPPED', 'ANCESTRY_UNRESOLVED',
-  'SAME_SLOT_ORDER_UNKNOWN', 'ENRICHMENT_NOT_PERFORMED', 'DEPLOYMENT_BEHAVIOUR_VERIFIED', 'PROGRAM_SOURCE_UNAVAILABLE', 'SHIELDED_TRANSFERS'])
+  'SAME_SLOT_ORDER_UNKNOWN', 'ENRICHMENT_NOT_PERFORMED', 'ENRICHMENT_PARTIAL', 'ENRICHMENT_TRUNCATED',
+  'RELATIONSHIP_NOT_OWNERSHIP', 'DEPLOYMENT_BEHAVIOUR_VERIFIED', 'PROGRAM_SOURCE_UNAVAILABLE', 'SHIELDED_TRANSFERS'])
 
 /** A reason's title or explanation, the pool's own wording first. */
 export const reasonText = (table, protocol, code) => table[`${protocol}:${code}`] ?? table[code]
@@ -358,6 +365,109 @@ export const sameAmountDeposits = (report) => new Map((report?.related ?? [])
 /** The wallet that made a deposit, when the report names it. */
 export const depositorOf = (report, signature) => sameAmountDeposits(report).get(signature)?.wallet
   ?? report?.linkage?.top?.find((entry) => entry.lastDeposit?.signature === signature)?.wallet ?? null
+
+/**
+ * Verified entity attribution `{ id, name, category, detail }` for `address`
+ * from `report.entities`, or null when missing or unlabeled.
+ */
+export function entityOf(report, address) {
+  const entities = report?.entities
+  if (!entities || typeof entities !== 'object' || typeof address !== 'string' || !address) return null
+  return Object.hasOwn(entities, address) && entities[address] ? entities[address] : null
+}
+
+/** One-hop public relationships attached to a report (canonical top-level `relationships`, or fallback `addressEnrichment.relationships`). */
+export function reportRelationships(report) {
+  if (Array.isArray(report?.relationships)) return report.relationships
+  if (Array.isArray(report?.addressEnrichment?.relationships)) return report.addressEnrichment.relationships
+  return []
+}
+
+/** The withdrawal or swap recipient address when present on the report, or null. */
+export function recipientOf(report) {
+  if (report?.target?.direction === 'deposit') return null
+  return report?.target?.recipient
+    ?? report?.related?.find((row) => row.relation === 'swap_state' && row.recipient)?.recipient
+    ?? report?.coverage?.addressEnrichment?.subject?.address
+    ?? null
+}
+
+/**
+ * Attributed verified entities surfaced for Meta / Verdict:
+ * - `depositor`: matched entity on the linked or lead depositor (or deposit wallet)
+ * - `recipient`: matched entity on the withdrawal/swap recipient
+ * - `interactions`: deduplicated matched entities from 1-hop recipient relationships
+ * - `all`: unique entities across all roles, ordered by prominence
+ */
+export function reportEntityHighlights(report) {
+  const linkage = report?.linkage ?? null
+  const isDeposit = linkage?.status === 'deposit' || report?.target?.direction === 'deposit'
+  const lead = isDeposit ? null : amountLead(report)
+  const depositorAddr = isDeposit
+    ? (linkage?.wallet ?? report?.target?.signer ?? null)
+    : (linkage?.wallet ?? (lead ? depositorOf(report, lead.signature) : null))
+  const depositorEntity = entityOf(report, depositorAddr)
+  const depositor = depositorEntity ? { address: depositorAddr, entity: depositorEntity } : null
+
+  const recipientAddr = recipientOf(report)
+  const recipientEntity = entityOf(report, recipientAddr)
+  const recipient = recipientEntity ? { address: recipientAddr, entity: recipientEntity } : null
+
+  const byId = new Map()
+  for (const rel of reportRelationships(report)) {
+    const address = rel?.counterparty?.address
+    const entity = entityOf(report, address)
+    if (!entity) continue
+    const key = entity.id || address
+    const existing = byId.get(key)
+    if (existing) existing.count++
+    else byId.set(key, { address, entity, count: 1 })
+  }
+  const interactions = [...byId.values()]
+
+  const seen = new Set()
+  const all = []
+  for (const item of [depositor, recipient, ...interactions]) {
+    if (!item) continue
+    const key = item.entity.id || item.address
+    if (seen.has(key)) continue
+    seen.add(key)
+    all.push(item)
+  }
+  return { depositor, recipient, interactions, all }
+}
+
+const KNOWN_ASSETS = Object.freeze({
+  SOL: { symbol: 'SOL', decimals: 9 },
+  So11111111111111111111111111111111111111112: { symbol: 'SOL', decimals: 9 },
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: 'USDC', decimals: 6 },
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: 'USDT', decimals: 6 },
+})
+
+export const COUNTERPARTY_CLASS_LABELS = Object.freeze({
+  relayer: 'Relayer',
+  protocol_account: 'Protocol account',
+  program: 'Program',
+  known_service: 'Shared service',
+  pda: 'PDA',
+  token_account_owner_unknown: 'Token account',
+  unclassified: 'Unclassified address',
+})
+
+/** Plain description of one 1-hop relationship interaction (type, direction, and amount when known). */
+export function formatRelationshipAction(rel) {
+  if (!rel || typeof rel !== 'object') return ''
+  const dir = rel.direction === 'in' ? 'from' : rel.direction === 'out' ? 'to' : null
+  const knownAsset = rel.asset ? KNOWN_ASSETS[rel.asset] ?? { symbol: null, mint: rel.asset, decimals: null } : null
+  const moved = rel.amount != null ? formatAmount(rel.amount, knownAsset) : null
+  if (rel.type === 'withdrawal_signer') return 'Submitted withdrawal'
+  if (rel.type === 'sol_transfer') return moved ? `${rel.direction === 'in' ? 'Received' : 'Sent'} ${moved}` : `SOL transfer${dir ? ` ${dir}` : ''}`
+  if (rel.type === 'account_funding') return moved ? `${rel.direction === 'in' ? 'Funded by' : 'Funded'} (${moved})` : 'Account funding'
+  if (rel.type === 'token_transfer') return moved ? `${rel.direction === 'in' ? 'Received' : 'Sent'} ${moved}` : `Token transfer${dir ? ` ${dir}` : ''}`
+  if (rel.type === 'fee_payer') return rel.direction === 'in' ? 'Paid transaction fee' : 'Recipient paid fee'
+  if (rel.type === 'co_signer') return 'Co-signed transaction'
+  return rel.type ?? 'Interaction'
+}
 
 /** The examples' amount, in the form a chip shows: "1.1284 SOL". */
 export const exampleAmount = (example) => formatAmount(example.gross, example.asset)

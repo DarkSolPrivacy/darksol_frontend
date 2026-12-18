@@ -36,7 +36,7 @@ const restored = createSimulator({ ...options, checkpoint: deserialize(bytes) })
 const restoreMs = performance.now() - started
 const generation = await prepareAnalysis({ protocol: 'privacycash', asset: 'USDC', sim, source: { revision: 'benchmark', through: sim.through },
   solUsd: 100, amounts: [6, 28, 90, 1000].map((x) => x * 1e6), budgetMs: Infinity })
-const table = { model: 'privacy-analysis/1', asset: 'USDC', pools: { privacycash: generation } }
+const table = { model: generation.model, asset: 'USDC', pools: { privacycash: generation } }
 const samples = []
 for (const amount of [6, 28, 90, 1000]) {
   const request = { asset: 'USDC', amount: String(amount), recipients: 1, maxWait: '24h' }

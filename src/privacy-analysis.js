@@ -2,8 +2,15 @@
 // never inherits an exact score, and gross manual deposits never use net keep
 // cells. No amount or wallet is sent to this endpoint.
 import { TOKEN_DECIMALS } from '../protocols/shared/units.js'
+import { MAX_JITTERED_WAIT, cellWaitSeconds, parseWaitSeconds } from './send-options.js'
 
-const WAITS = { now: 60, '6h': 21600, '12h': 43200, '24h': 86400 }
+// Supported analysis generations mapped to their simulation model versions
+// (keeps v1 readable during rollout while preferring v2).
+const ANALYSIS_MODELS = Object.freeze({
+  'privacy-analysis/2': 'privacy-sim/3',
+  'privacy-analysis/1': 'privacy-sim/2',
+})
+
 function units(text, asset) {
   if (!/^\d+(?:\.\d+)?$/.test(String(text))) return null
   const [whole, fraction = ''] = String(text).split('.')
@@ -12,27 +19,33 @@ function units(text, asset) {
 }
 
 export function preparedSimulation(table, request, now = Date.now()) {
-  if (table?.model !== 'privacy-analysis/1' || table.asset !== request?.asset || !Object.hasOwn(TOKEN_DECIMALS, request.asset)) return null
+  if (!table || !Object.hasOwn(ANALYSIS_MODELS, table.model) || table.asset !== request?.asset || !Object.hasOwn(TOKEN_DECIMALS, request.asset)) return null
+  const expectedSimModel = ANALYSIS_MODELS[table.model]
   const amount = units(request.amount, request.asset)
   const deposit = request.deposit == null ? null : units(request.deposit, request.asset)
   const maxWait = request.maxWait ?? '24h'
-  if (!amount || !(BigInt(amount) > 0n) || !WAITS[maxWait] || (request.deposit != null && (deposit === null || BigInt(deposit) < BigInt(amount)))
+  const maxWaitSeconds = parseWaitSeconds(maxWait)
+  if (!amount || !(BigInt(amount) > 0n) || maxWaitSeconds === null || maxWaitSeconds > MAX_JITTERED_WAIT
+    || (request.deposit != null && (deposit === null || BigInt(deposit) < BigInt(amount)))
     || (request.recipients !== undefined && (!Number.isInteger(request.recipients) || request.recipients < 1 || request.recipients > 50))) return null
   const pools = {}
   for (const [protocol, snapshot] of Object.entries(table.pools ?? {})) {
     if (snapshot.model !== table.model || snapshot.asset !== request.asset || snapshot.protocol !== protocol
-      || !(snapshot.validUntil > now) || snapshot.simulationModel !== 'privacy-sim/2') continue
+      || !(snapshot.validUntil > now) || snapshot.simulationModel !== expectedSimModel) continue
     const entry = snapshot.entries?.[amount]
     if (!Array.isArray(entry?.cells)) continue
     const manual = deposit !== null && BigInt(deposit) > BigInt(amount)
     if (manual && !entry.manual?.some((cell) => cell.deposit === deposit)) continue
     const sourceCells = manual ? [...entry.cells.filter((cell) => cell.strategy !== 'keep'), ...entry.manual.filter((cell) => cell.deposit === deposit)] : entry.cells
-    const cells = sourceCells.filter((cell) => WAITS[cell.wait] <= WAITS[maxWait]
-      && (request.recipients > 1 ? ['split', 'balance'].includes(cell.strategy) : ['exact', 'keep', 'balance'].includes(cell.strategy)))
+    const cells = sourceCells.filter((cell) => {
+      const ws = cellWaitSeconds(cell)
+      return ws !== null && ws <= maxWaitSeconds
+        && (request.recipients > 1 ? ['split', 'balance'].includes(cell.strategy) : ['exact', 'keep', 'balance'].includes(cell.strategy))
+    }).map((cell) => ({ ...cell, waitSeconds: cellWaitSeconds(cell) }))
     pools[protocol] = { amountMode: 'gross', cells, asOf: snapshot.historyThrough,
       prepared: { computedAt: snapshot.computedAt, checkedAt: snapshot.checkedAt, validUntil: snapshot.validUntil, source: snapshot.source } }
   }
-  return Object.keys(pools).length ? { asset: request.asset, model: 'privacy-sim/2', days: 90, samples: 300, pools } : null
+  return Object.keys(pools).length ? { asset: request.asset, model: expectedSimModel, days: 90, samples: 300, pools } : null
 }
 
 // `ttl` only stops several hooks of one page from fetching the same table at
@@ -62,7 +75,7 @@ export function createAnalysisResource({ fetcher = (...args) => fetch(...args), 
           const response = await fetcher(`/api/privacy-analysis?asset=${encodeURIComponent(asset)}`, { signal: controller.signal })
           if (!response.ok) throw new Error('Analysis unavailable')
           const value = await response.json()
-          if (value.asset !== asset || value.model !== 'privacy-analysis/1') throw new Error('Invalid analysis response')
+          if (value.asset !== asset || !Object.hasOwn(ANALYSIS_MODELS, value.model)) throw new Error('Invalid analysis response')
           data = value
         } catch { /* Existing snapshots expire in preparedSimulation, even offline. */ }
         finally { clearTimeout(timeout) }

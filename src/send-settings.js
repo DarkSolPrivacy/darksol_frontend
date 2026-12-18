@@ -1,7 +1,7 @@
 // The send settings and the payments waiting to go out. Both live only in this
 // browser. Privacy simulations separately send the amount, optional deposit
 // and maximum wait, without a wallet address; the server does not retain them.
-import { DEFAULT_SETTINGS } from './send-options.js'
+import { DEFAULT_SETTINGS, jitterWindowSeconds } from './send-options.js'
 
 const SETTINGS_KEY = 'darksol:send-settings:v1'
 const PENDING_KEY = 'darksol:pending-payments:v1'
@@ -40,6 +40,31 @@ export function claimNewVisitorCount(storage = globalThis.localStorage) {
   }
 }
 
+/** Cryptographically uniform float in [0, 1) with 53 bits of entropy. */
+export function cryptoRandomUnit() {
+  const buf = new Uint32Array(2)
+  crypto.getRandomValues(buf)
+  return ((buf[0] >>> 5) * 67_108_864 + (buf[1] >>> 6)) / 9_007_199_254_740_992
+}
+
+/**
+ * Sample a randomized ±10% wait duration in seconds around `waitSeconds`
+ * (clamped to [5 min, 24 h]) so scheduled withdrawals never create a
+ * fixed-interval timing fingerprint.
+ */
+export function sampleJitteredWaitSeconds(waitSeconds, random = cryptoRandomUnit) {
+  if (!(waitSeconds > 0)) return 0
+  const { min, max } = jitterWindowSeconds(waitSeconds)
+  const u = Math.min(1, Math.max(0, random()))
+  return Math.round(min + u * (max - min))
+}
+
+/** Compute a jittered `readyAt` timestamp (ms) from `createdAt` and nominal `waitSeconds`. */
+export function scheduledReadyAt(createdAt, waitSeconds, random = cryptoRandomUnit) {
+  const actualWaitSeconds = sampleJitteredWaitSeconds(waitSeconds, random)
+  return { waitSeconds: actualWaitSeconds, readyAt: createdAt + actualWaitSeconds * 1000 }
+}
+
 export function loadSettings() {
   const stored = read(SETTINGS_KEY, {})
   return { ...DEFAULT_SETTINGS, ...stored, pools: { ...DEFAULT_SETTINGS.pools, ...stored?.pools } }
@@ -48,8 +73,8 @@ export const saveSettings = (settings) => write(SETTINGS_KEY, settings)
 
 /**
  * Payments whose deposit is in and whose send waits: { id, protocol, asset,
- * recipient, baseUnits, deposit, depositSignature, owner, createdAt, readyAt }.
- * Amounts are base-unit strings.
+ * recipient, baseUnits, deposit, depositSignature, owner, createdAt, readyAt,
+ * targetWaitSeconds?, waitSeconds? }. Amounts are base-unit strings.
  */
 export const loadPending = () => read(PENDING_KEY, []).filter((item) => item && typeof item.id === 'string')
 export const savePending = (items) => write(PENDING_KEY, items)

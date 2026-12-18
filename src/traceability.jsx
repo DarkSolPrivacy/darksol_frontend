@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, ArrowUpRight, Check, LoaderCircle } from 'lucide-react'
 import { LOGOS } from '../protocols/registry.js'
+import { entityBadgeInfo } from './entity-logos.js'
 import {
-  BEHIND_REASONS, CREATED_BY, DISCLOSURES, LIMIT_TEXT, REASON_TITLES, STATUS, amountLead, amountMatches, candidateTiers, clueTiles, depositorOf, exampleAmount, exampleLag,
-  formatAmount, formatCount, formatSpan, groupCandidates, historyBehind, observationsById, parseSignature, pickExamples, poolName, reasonText, shortSignature, slotSpan,
-  traceVerdict,
+  BEHIND_REASONS, COUNTERPARTY_CLASS_LABELS, CREATED_BY, DISCLOSURES, LIMIT_TEXT, REASON_TITLES, STATUS, amountLead, amountMatches, candidateTiers, clueTiles, depositorOf,
+  entityOf, exampleAmount, exampleLag, formatAmount, formatCount, formatRelationshipAction, formatSpan, groupCandidates, historyBehind, observationsById, parseSignature,
+  pickExamples, poolName, reasonText, recipientOf, reportEntityHighlights, reportRelationships, shortSignature, slotSpan, traceVerdict,
 } from './traceability.js'
 
 const PAGE = 40
@@ -14,8 +15,29 @@ const ROWS = 6
 const solscan = (signature) => `https://solscan.io/tx/${signature}`
 const solscanAccount = (address) => `https://solscan.io/account/${address}`
 
-function Address({ address }) {
-  return <a href={solscanAccount(address)} target="_blank" rel="noreferrer" title={address}><code>{shortSignature(address)}</code><ArrowUpRight /></a>
+function EntityLogo({ info }) {
+  if (!info) return null
+  return info.src
+    ? <img className="entityLogo" src={info.src} alt="" aria-hidden="true" />
+    : <span className="entityLogo fallback" aria-hidden="true">{info.initial}</span>
+}
+
+function EntityBadge({ entity }) {
+  const info = entityBadgeInfo(entity)
+  if (!info) return null
+  return <span className="entityBadge" style={info.color ? { '--entity-color': info.color } : undefined} title={info.title}>
+    <EntityLogo info={info} />
+    <span>{info.name}</span>
+  </span>
+}
+
+function Address({ address, entity = null }) {
+  const info = entityBadgeInfo(entity)
+  const link = <a href={solscanAccount(address)} target="_blank" rel="noreferrer" title={info ? `${info.title} (${address})` : address}>
+    <code>{shortSignature(address)}</code><ArrowUpRight />
+  </a>
+  if (!info) return link
+  return <span className="traceAddress"><EntityBadge entity={entity} />{link}</span>
 }
 function Transaction({ signature }) {
   return <a href={solscan(signature)} target="_blank" rel="noreferrer" title={signature}><code>{shortSignature(signature)}</code><ArrowUpRight /></a>
@@ -62,30 +84,46 @@ function Examples({ onPick }) {
 
 // The pool's logo, what the transaction was and moved, and when. A private
 // transfer moves no public amount.
-function Meta({ report, deposit }) {
+function Meta({ report, deposit, highlights }) {
   const asset = report.deployment?.asset ?? null
   const amounts = report.target.amounts ?? null
   const kind = deposit ? 'Deposit' : { withdraw: 'Withdrawal', swap: 'Swap', transfer: 'Private transfer' }[report.target.direction]
   const blockTime = report.target.blockTime ?? report.linkage?.blockTime
+  const badges = highlights?.all ?? []
   if (!kind && !LOGOS[report.target.protocol]) return null
   return <div className="traceMeta">
     <PoolLogo protocol={report.target.protocol} name={poolName(report)} />
     {kind && <span>{kind}{amounts && <> of <strong title={deposit ? undefined : `${formatAmount(amounts.net, asset)} reached the recipient`}>{formatAmount(amounts.gross, asset)}</strong></>}</span>}
     {blockTime && <time dateTime={new Date(Number(blockTime) * 1000).toISOString()}>{formatSpan(Date.now() / 1000 - Number(blockTime))} ago</time>}
+    {badges.length > 0 && <span className="traceMetaEntities">
+      {badges.slice(0, 3).map(({ address, entity }) => <EntityBadge key={entity.id || address} entity={entity} />)}
+      {badges.length > 3 && <small>+{badges.length - 3}</small>}
+    </span>}
   </div>
 }
 
-function Verdict({ verdict, linkage, lead }) {
+function Verdict({ verdict, linkage, lead, report, highlights }) {
   const strongest = verdict.tone === 'strongest'
   const own = strongest ? linkage.top?.find((entry) => entry.wallet === linkage.wallet)?.lastDeposit : null
+  const recipient = highlights?.recipient ?? null
+  const interactions = highlights?.interactions ?? []
   return <div className={`traceVerdict ${verdict.tone}`}>
     <h2>{verdict.title}</h2>
     <p>{verdict.text}</p>
     {strongest && <p className="traceVerdictWallet">
-      Wallet <Address address={linkage.wallet} />
+      Wallet <Address address={linkage.wallet} entity={entityOf(report, linkage.wallet)} />
       {/* Its deposit is shown below when it is the same-amount one. */}
       {own && own.signature !== lead?.signature && <><span aria-hidden="true">·</span> last deposit <Transaction signature={own.signature} /></>}
       {linkage.partner && <><span aria-hidden="true">·</span> with <Transaction signature={linkage.partner} /></>}
+    </p>}
+    {recipient && <p className="traceVerdictWallet">
+      Recipient <Address address={recipient.address} entity={recipient.entity} />
+    </p>}
+    {interactions.length > 0 && <p className="traceVerdictEntities">
+      <span>1-hop public interactions:</span>
+      {interactions.slice(0, 4).map(({ address, entity }) => <EntityBadge key={entity.id || address} entity={entity} />)}
+      {interactions.length > 4 && <small>+{interactions.length - 4}</small>}
+      <small>shared service, not proof of ownership</small>
     </p>}
   </div>
 }
@@ -93,16 +131,20 @@ function Verdict({ verdict, linkage, lead }) {
 // The same-amount deposit right before the withdrawal, as a deposit → withdrawal pair.
 function Lead({ lead, report }) {
   const amounts = report.target.amounts ?? null
-  // Its depositor, when the report names one and the verdict has not already named it.
+  // Its depositor, when the report names one and the verdict has not already named it
+  // (or when the depositor carries a verified entity attribution).
   const named = report.linkage?.status === 'linked' && report.linkage.tier === 'strong' ? report.linkage.wallet : null
   const depositor = depositorOf(report, lead.signature)
-  const wallet = depositor === named ? null : depositor
+  const depositorEntity = entityOf(report, depositor)
+  const wallet = depositor && (depositor !== named || depositorEntity) ? depositor : null
+  const recipient = recipientOf(report)
+  const recipientEntity = entityOf(report, recipient)
   return <div className="traceLead">
     <div className="traceLeadFlow">
       <div className="traceLeadNode">
         <small>Deposit</small>
         <Transaction signature={lead.signature} />
-        {wallet && <span>from <Address address={wallet} /></span>}
+        {wallet && <span>from <Address address={wallet} entity={depositorEntity} /></span>}
       </div>
       <div className="traceLeadGap">
         {amounts && <strong>{formatAmount(amounts.gross, report.deployment?.asset)}</strong>}
@@ -112,6 +154,7 @@ function Lead({ lead, report }) {
       <div className="traceLeadNode end">
         <small>Withdrawal</small>
         <span>This one</span>
+        {recipientEntity && <span>to <Address address={recipient} entity={recipientEntity} /></span>}
       </div>
     </div>
     <ul className="traceLeadFacts">
@@ -166,7 +209,7 @@ function Candidates({ report }) {
         return <div className={`traceTier ${id}`} role="rowgroup" key={id}>
           <div className="traceTierHead" role="row"><span role="columnheader"><i aria-hidden="true" />{name}<small>{hint}</small></span></div>
           {rows.map((row) => <div className={`traceRow${row.lead ? ' match' : ''}`} role="row" key={row.wallet ?? row.signature}>
-            <span role="cell">{row.wallet ? <Address address={row.wallet} /> : '–'}</span>
+            <span role="cell">{row.wallet ? <Address address={row.wallet} entity={entityOf(report, row.wallet)} /> : '–'}</span>
             <span role="cell">{row.signature && <Transaction signature={row.signature} />}</span>
             <span role="cell" className="traceWhy">{why(row)}</span>
             <code role="cell">{row.seconds === null ? '' : formatSpan(row.seconds)}</code>
@@ -179,20 +222,76 @@ function Candidates({ report }) {
 }
 
 // A deposit: the withdrawals the linker names its wallet for from then on.
-function DepositLinks({ linkage, asset, slot }) {
+function DepositLinks({ report, linkage, asset, slot }) {
   const rows = linkage.withdrawals ?? []
   if (!rows.length) return null
   return <section className="panel traceSection">
     <div className="traceSectionHead"><h2>Withdrawals this wallet is the candidate for</h2></div>
     <div className="traceTable" role="table" aria-label="Withdrawals this wallet is the candidate for">
       <div className="traceRow head" role="row"><span role="columnheader">Withdrawal</span><span role="columnheader">Clue</span><span role="columnheader">Amount</span><span role="columnheader">After</span></div>
-      {rows.map((row) => <div className="traceRow" role="row" key={row.signature}>
-        <span role="cell"><Transaction signature={row.signature} /></span>
-        <span role="cell" className="traceWhy">{LINK_RULE_NAMES[row.rule] ?? row.rule} · {row.tier === 'strong' ? 'Strongest' : 'Probable'}</span>
-        <code role="cell">{formatAmount(row.gross, asset)}</code>
-        <code role="cell">{formatSpan(slotSpan(row.slot, slot))}</code>
-      </div>)}
+      {rows.map((row) => {
+        const recipientEntity = entityOf(report, row.recipient)
+        return <div className="traceRow" role="row" key={row.signature}>
+          <span role="cell" className="traceAddress">
+            <Transaction signature={row.signature} />
+            {recipientEntity && <EntityBadge entity={recipientEntity} />}
+          </span>
+          <span role="cell" className="traceWhy">{LINK_RULE_NAMES[row.rule] ?? row.rule} · {row.tier === 'strong' ? 'Strongest' : 'Probable'}</span>
+          <code role="cell">{formatAmount(row.gross, asset)}</code>
+          <code role="cell">{formatSpan(slotSpan(row.slot, slot))}</code>
+        </div>
+      })}
     </div>
+  </section>
+}
+
+// Bounded one-hop public interactions of the recipient before this withdrawal
+// (docs/FORENSIC_RELATIONSHIPS.md). Never an ownership claim.
+function Relationships({ report }) {
+  const [all, setAll] = useState(false)
+  const items = useMemo(() => reportRelationships(report), [report])
+  if (!items.length) return null
+  const enrichment = report.coverage?.addressEnrichment ?? null
+  const subject = enrichment?.subject?.address ?? recipientOf(report)
+  const shown = all ? items : items.slice(0, ROWS)
+  const truncated = Boolean(enrichment?.relationshipsTruncated || enrichment?.scan?.truncated)
+  return <section className="panel traceSection">
+    <div className="traceSectionHead">
+      <h2>Outside the pool</h2>
+      <span>{formatCount(items.length)} public 1-hop interaction{items.length === 1 ? '' : 's'}{truncated ? ' (newest shown)' : ''}</span>
+    </div>
+    <p className="traceRelNotice">
+      Public interactions of {subject ? <Address address={subject} entity={entityOf(report, subject)} /> : 'the recipient'} before this withdrawal.
+      Shared services (exchanges, casinos, cards, relayers, routers) serve many users and are not proof of ownership.
+    </p>
+    <div className="traceTable relationships" role="table" aria-label="Public interactions before the withdrawal">
+      <div className="traceRow head" role="row">
+        <span role="columnheader">Counterparty</span>
+        <span role="columnheader">Interaction</span>
+        <span role="columnheader">Transaction</span>
+        <span role="columnheader">Before</span>
+      </div>
+      {shown.map((rel, index) => {
+        const addr = rel.counterparty?.address
+        const entity = entityOf(report, addr)
+        const cls = rel.counterparty?.class
+        const sameTx = rel.source?.signature === report.target?.signature
+        const span = sameTx ? null : slotSpan(report.target?.slot, rel.source?.slot)
+        const key = `${rel.source?.signature ?? index}:${rel.type}:${addr ?? index}:${rel.source?.instruction?.outer ?? 'x'}:${rel.source?.instruction?.inner ?? 'x'}:${index}`
+        return <div className="traceRow" role="row" key={key}>
+          <span role="cell">{addr ? <Address address={addr} entity={entity} /> : '–'}</span>
+          <span role="cell" className="traceRelDetail">
+            <span className="traceWhy">{formatRelationshipAction(rel)}</span>
+            {entity
+              ? <small className="traceRelFraming">Public interaction with {entity.name} — shared service, not proof of ownership</small>
+              : cls && <small className="traceRelFraming">{COUNTERPARTY_CLASS_LABELS[cls] ?? cls}</small>}
+          </span>
+          <span role="cell">{rel.source?.signature && <Transaction signature={rel.source.signature} />}</span>
+          <code role="cell">{sameTx ? 'Same tx' : span === null ? '' : formatSpan(span)}</code>
+        </div>
+      })}
+    </div>
+    {!all && items.length > ROWS && <button className="ghost traceMore" type="button" onClick={() => setAll(true)}>Show all {items.length} interactions</button>}
   </section>
 }
 
@@ -319,15 +418,16 @@ function Report({ report, signature }) {
     && !(behind && BEHIND_REASONS.has(code)))
   const verdict = traceVerdict(report)
   const lead = amountLead(report)
+  const highlights = useMemo(() => reportEntityHighlights(report), [report])
   const traced = Boolean(report.candidates)
   const withdrawals = linkage?.withdrawals?.length ?? 0
   return <>
     <section className="panel traceSummary">
-      <Meta report={report} deposit={deposit} />
-      {verdict ? <Verdict verdict={verdict} linkage={linkage} lead={lead} />
+      <Meta report={report} deposit={deposit} highlights={highlights} />
+      {verdict ? <Verdict verdict={verdict} linkage={linkage} lead={lead} report={report} highlights={highlights} />
         : deposit ? <div className="traceVerdict">
           <h2>{withdrawals ? `Its wallet is the candidate for ${withdrawals} withdrawal${withdrawals === 1 ? '' : 's'}` : 'No withdrawal points to its wallet yet'}</h2>
-          {linkage.wallet && <p className="traceVerdictWallet">Wallet <Address address={linkage.wallet} /></p>}
+          {linkage.wallet && <p className="traceVerdictWallet">Wallet <Address address={linkage.wallet} entity={entityOf(report, linkage.wallet)} /></p>}
         </div>
           : STATUS[report.status] && <p className="traceStatusText">{STATUS[report.status]}</p>}
       {blocking.length > 0 && <ul className="traceBlocking">{blocking.map(({ code, detail }) => <li key={code} title={detail}>{REASON_TITLES[code] ?? detail}</li>)}</ul>}
@@ -337,9 +437,10 @@ function Report({ report, signature }) {
         <Clues report={report} />
       </div>}
     </section>
-    {deposit && <DepositLinks linkage={linkage} asset={report.deployment?.asset ?? null} slot={report.target.slot} />}
+    {deposit && <DepositLinks report={report} linkage={linkage} asset={report.deployment?.asset ?? null} slot={report.target.slot} />}
     {traced && <>
       <Candidates report={report} />
+      <Relationships report={report} />
       <Activity report={report} signature={signature} />
       <Details report={report} />
     </>}

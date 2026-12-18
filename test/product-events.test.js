@@ -1,16 +1,27 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { failureReason, track, walletKind } from '../src/product-events.js'
-import { dropCampaignTags } from '../src/page-views.js'
+import { COHORT_STORAGE_KEY, NOTRACK_STORAGE_KEY, failureReason, isOptedOut, markCohortConnected, markCohortSent, resetProductEventsForTest, returnGapBucket, sessionCohort, syncNoTrackPreference, track, walletKind } from '../src/product-events.js'
+import { dropCampaignTags, recordPageView } from '../src/page-views.js'
 
 function browser(t, href = 'https://darksol.app/') {
-  const history = { state: { from: 'app' }, replaceState(state, _title, url) { this.calls.push([state, String(url)]) }, calls: [] }
-  const browser = { location: { hostname: new URL(href).hostname, href }, navigator: {}, history }
+  const store = new Map()
+  const localStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+    clear: () => store.clear(),
+  }
+  const document = { cookie: '' }
+  const parsed = new URL(href)
+  const history = { state: { from: 'app' }, replaceState(state, _title, url) { this.calls.push([state, String(url)]); browser.location.href = String(url); browser.location.search = new URL(String(url)).search }, calls: [] }
+  const browser = { location: { hostname: parsed.hostname, href, search: parsed.search }, navigator: {}, history, localStorage, document }
   for (const [key, value] of Object.entries(browser)) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key)
     Object.defineProperty(globalThis, key, { value, configurable: true })
     t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key])
   }
+  resetProductEventsForTest()
+  t.after(resetProductEventsForTest)
   return browser
 }
 
@@ -74,4 +85,126 @@ test('campaign tags leave the address after the load that counted them', (t) => 
   globalThis.location.href = 'https://darksol.app/?keep=1'
   dropCampaignTags()
   assert.equal(history.calls.length, 1)
+})
+
+test('returnGapBucket maps UTC day gaps into bounded buckets', () => {
+  assert.equal(returnGapBucket(null, '2026-12-18'), 'first_visit')
+  assert.equal(returnGapBucket('bad', '2026-12-18'), 'first_visit')
+  assert.equal(returnGapBucket('2026-12-18', '2026-12-18'), 'same_day')
+  assert.equal(returnGapBucket('2026-12-19', '2026-12-18'), 'same_day') // clock skew
+  assert.equal(returnGapBucket('2026-12-17', '2026-12-18'), '1d')
+  assert.equal(returnGapBucket('2026-12-16', '2026-12-18'), '2_7d')
+  assert.equal(returnGapBucket('2026-12-11', '2026-12-18'), '2_7d')
+  assert.equal(returnGapBucket('2026-12-10', '2026-12-18'), '8_30d')
+  assert.equal(returnGapBucket('2026-11-18', '2026-12-18'), '8_30d')
+  assert.equal(returnGapBucket('2026-11-17', '2026-12-18'), '30d_plus')
+})
+
+test('cohort state stays local-only, freezes per page load, transitions across visits and respects DNT/GPC', (t) => {
+  const { localStorage, navigator } = browser(t)
+  const day1 = Date.parse('2026-12-01T10:00:00Z')
+  const day2 = Date.parse('2026-12-02T09:00:00Z')
+  const day6 = Date.parse('2026-12-06T09:00:00Z')
+  const day20 = Date.parse('2026-12-20T09:00:00Z')
+  const day60 = Date.parse('2027-01-29T09:00:00Z')
+
+  // First visit: new + first_visit, stored with only booleans and UTC dates.
+  assert.deepEqual(sessionCohort(day1), { cohort: 'new', return_gap: 'first_visit' })
+  assert.deepEqual(JSON.parse(localStorage.getItem(COHORT_STORAGE_KEY)), {
+    connected: false, sent: false, firstDay: '2026-12-01', lastDay: '2026-12-01',
+  })
+
+  // Same-day reload without connecting -> returning_visitor + same_day.
+  resetProductEventsForTest()
+  assert.deepEqual(sessionCohort(day1 + 60_000), { cohort: 'returning_visitor', return_gap: 'same_day' })
+
+  // Connecting mid-session does NOT mutate the active page load's cohort,
+  // but persists connected=true for future visits.
+  markCohortConnected(day1 + 120_000)
+  assert.deepEqual(sessionCohort(day1 + 120_000), { cohort: 'returning_visitor', return_gap: 'same_day' })
+  assert.equal(JSON.parse(localStorage.getItem(COHORT_STORAGE_KEY)).connected, true)
+
+  // Next day -> returning_wallet + 1d.
+  resetProductEventsForTest()
+  assert.deepEqual(sessionCohort(day2), { cohort: 'returning_wallet', return_gap: '1d' })
+  markCohortSent(day2 + 5_000)
+  assert.deepEqual(sessionCohort(day2 + 5_000), { cohort: 'returning_wallet', return_gap: '1d' })
+
+  // 4 days later -> repeat_sender + 2_7d.
+  resetProductEventsForTest()
+  assert.deepEqual(sessionCohort(day6), { cohort: 'repeat_sender', return_gap: '2_7d' })
+
+  // 14 days later -> repeat_sender + 8_30d.
+  resetProductEventsForTest()
+  assert.deepEqual(sessionCohort(day20), { cohort: 'repeat_sender', return_gap: '8_30d' })
+
+  // 40 days later -> repeat_sender + 30d_plus.
+  resetProductEventsForTest()
+  assert.deepEqual(sessionCohort(day60), { cohort: 'repeat_sender', return_gap: '30d_plus' })
+
+  // Pre-upgrade browser with darksol:wallet:v1 is recognized as returning_wallet (not new).
+  localStorage.clear()
+  localStorage.setItem('darksol:wallet:v1', 'Phantom')
+  resetProductEventsForTest()
+  assert.deepEqual(sessionCohort(day1), { cohort: 'returning_wallet', return_gap: 'first_visit' })
+
+  // DNT/GPC skips writing darksol:cohort:v1 to localStorage.
+  localStorage.clear()
+  resetProductEventsForTest()
+  navigator.doNotTrack = '1'
+  assert.deepEqual(sessionCohort(day1), { cohort: 'new', return_gap: 'first_visit' })
+  assert.equal(localStorage.getItem(COHORT_STORAGE_KEY), null)
+
+  // Storage errors fall back cleanly without throwing.
+  navigator.doNotTrack = '0'
+  resetProductEventsForTest()
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } }, configurable: true })
+  assert.deepEqual(sessionCohort(day1), { cohort: 'new', return_gap: 'first_visit' })
+  assert.doesNotThrow(() => markCohortConnected(day1))
+  assert.doesNotThrow(() => markCohortSent(day1))
+})
+
+test('?notrack=1 persists browser opt-out, blocks events/page views/cohort writes, and ?notrack=0 clears it', (t) => {
+  const { localStorage, history, document } = browser(t, 'https://darksol.app/?notrack=1&keep=1')
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => {})
+
+  // Even before syncNoTrackPreference runs, ?notrack=1 opts out immediately.
+  assert.equal(isOptedOut(), true)
+  track('session_started', { cohort: 'new' })
+  recordPageView('/trace')
+  assert.equal(fetchMock.mock.callCount(), 0)
+
+  // syncNoTrackPreference saves localStorage + cookie, clears cohort key, and strips ?notrack=1.
+  localStorage.setItem(COHORT_STORAGE_KEY, JSON.stringify({ connected: true, sent: true, firstDay: '2026-12-01', lastDay: '2026-12-01' }))
+  syncNoTrackPreference()
+  assert.equal(localStorage.getItem(NOTRACK_STORAGE_KEY), '1')
+  assert.equal(localStorage.getItem(COHORT_STORAGE_KEY), null)
+  assert.match(document.cookie, /darksol_notrack=1/)
+  assert.deepEqual(history.calls, [[{ from: 'app' }, 'https://darksol.app/?keep=1']])
+
+  // Future visits with no query param stay opted out.
+  assert.equal(isOptedOut(), true)
+  sessionCohort(Date.parse('2026-12-18T10:00:00Z'))
+  assert.equal(localStorage.getItem(COHORT_STORAGE_KEY), null)
+  track('send_started', { kind: 'send' })
+  recordPageView('/analytics')
+  assert.equal(fetchMock.mock.callCount(), 0)
+
+  // Cookie alone (e.g. set via docs.darksol.app) also opts out.
+  localStorage.clear()
+  assert.equal(isOptedOut(), true)
+
+  // ?notrack=0 clears opt-out and resumes tracking.
+  globalThis.location.href = 'https://darksol.app/?notrack=0'
+  globalThis.location.search = '?notrack=0'
+  localStorage.setItem(NOTRACK_STORAGE_KEY, '1')
+  assert.equal(isOptedOut(), false)
+  syncNoTrackPreference()
+  assert.equal(localStorage.getItem(NOTRACK_STORAGE_KEY), null)
+  assert.match(document.cookie, /Max-Age=0/)
+  document.cookie = ''
+  assert.equal(isOptedOut(), false)
+  track('send_started', { kind: 'send' })
+  recordPageView('/trace')
+  assert.equal(fetchMock.mock.callCount(), 2)
 })

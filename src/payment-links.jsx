@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpDown, Check, ChevronDown, Copy, Download, ExternalLink, LoaderCircle, RefreshCw, Trash2, Upload, Wallet, X } from 'lucide-react'
 import { LOGOS, PROTOCOLS } from '../protocols/registry.js'
 import { explainFailure } from '../protocols/shared/network.js'
-import { failureReason, track } from './product-events.js'
+import { failureReason, sessionCohort, track } from './product-events.js'
 import { parseAmount, sanitizeAmount, sanitizeSolanaAddress, validateSolanaAddress } from './transfer-validation.js'
 import { Connection } from '@solana/web3.js'
 import { prepareMerchantAccess, preparePaymentKeys, preparePaymentNote, readPaymentDrafts, removePaymentDraft } from './payment-notes.js'
@@ -562,7 +562,7 @@ export default function PaymentLinks({ summary, walletSession }) {
       <label className="paymentFieldLabel" htmlFor="paymentAmount">Request amount</label>
       <div className="amountRow paymentAmountRow">
         <span className="amountUsd">{usdText(amount, prices[asset])}</span>
-        <input id="paymentAmount" disabled={busy} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" maxLength={30} value={amount} aria-invalid={Boolean(amountError)} aria-describedby={amountError ? 'paymentAmountError' : undefined} onChange={(event) => { track('payment_link_started', {}, { once: true }); setAmount(sanitizeAmount(event.target.value)) }} />
+        <input id="paymentAmount" disabled={busy} type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" maxLength={30} value={amount} aria-invalid={Boolean(amountError)} aria-describedby={amountError ? 'paymentAmountError' : undefined} onChange={(event) => { const next = sanitizeAmount(event.target.value); track('payment_link_started', {}, { once: true }); if (Number(next) > 0) track('amount_entered', { where: 'payment_links', cohort: sessionCohort().cohort }, { once: true }); setAmount(next) }} />
         <div className="assetPicker">
           <button type="button" aria-label="Request asset" aria-haspopup="listbox" aria-expanded={assetMenuOpen} disabled={busy} onClick={() => setAssetMenuOpen(!assetMenuOpen)}>
             <img className="assetLogo" src={assetLogo(asset)} alt="" /><b>{asset}</b><ChevronDown /></button>

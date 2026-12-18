@@ -675,6 +675,7 @@ img.assetLogo { display: block; object-fit: contain; background: transparent; }
 .privOptionLabel em.privBest { position: relative; display: inline-flex; align-items: center; gap: 3px; align-self: center; cursor: help; }
 .privBest svg { width: 11px; height: 11px; }
 .privOptionLabel small { margin-left: auto; color: var(--text-tertiary); font-size: 12px; white-space: nowrap; }
+.privOptionLabel small.privJitter { margin-left: 0; cursor: help; }
 /* Anchored at the badge's left so the tooltip stays on a phone screen. */
 .privBest[data-tooltip]::after { left: 0; transform: translateY(3px); }
 .privBest[data-tooltip]:is(:hover, :focus-visible)::after { transform: none; }
@@ -1813,6 +1814,37 @@ label.privRow { cursor: pointer; }
 .traceMeta strong { color: var(--text-primary); font: 500 13px var(--font-mono); }
 .traceMeta time { color: var(--text-tertiary); font-size: 12px; }
 .traceMeta time::before { content: "·"; margin-right: 10px; }
+.traceMetaEntities { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.traceMetaEntities small { color: var(--text-tertiary); font: 11px var(--font-mono); }
+
+/* Verified entity attribution pills (restrained ~15px icons, dark obsidian surface). */
+.entityBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px 2px 4px;
+  border: 1px solid color-mix(in srgb, var(--entity-color, var(--text-tertiary)) 30%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--entity-color, #fff) 9%, var(--bg-input));
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.entityLogo { width: 15px; height: 15px; flex: none; border-radius: 3px; object-fit: contain; display: block; }
+.entityLogo.fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font: 600 10px var(--font-mono);
+}
+.traceAddress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; }
+.traceVerdictEntities { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; margin-top: 8px; color: var(--text-secondary); font-size: 12px; }
+.traceVerdictEntities small { color: var(--text-tertiary); font-size: 11.5px; }
 .traceStatusText { max-width: 640px; margin: 14px 0 0; color: var(--text-secondary); line-height: 1.6; }
 .traceSummary > .traceStatusText:first-child { margin-top: 0; }
 
@@ -1825,10 +1857,10 @@ label.privRow { cursor: pointer; }
 .traceVerdict p { max-width: 640px; margin: 6px 0 0; color: var(--text-secondary); line-height: 1.6; }
 .traceVerdictWallet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .traceVerdictWallet > span { color: var(--text-tertiary); }
-.traceSummary a, .traceTable a { width: fit-content; display: inline-flex; align-items: center; gap: 5px; color: var(--text-primary); text-decoration: none; }
-.traceSummary a code, .traceTable a code { font-size: 12px; white-space: nowrap; }
-.traceSummary a svg, .traceTable a svg { width: 12px; height: 12px; flex: none; color: var(--text-tertiary); }
-.traceSummary a:hover svg, .traceTable a:hover svg { color: var(--text-primary); }
+.traceSummary a, .traceTable a, .traceRelNotice a { width: fit-content; display: inline-flex; align-items: center; gap: 5px; color: var(--text-primary); text-decoration: none; }
+.traceSummary a code, .traceTable a code, .traceRelNotice a code { font-size: 12px; white-space: nowrap; }
+.traceSummary a svg, .traceTable a svg, .traceRelNotice a svg { width: 12px; height: 12px; flex: none; color: var(--text-tertiary); }
+.traceSummary a:hover svg, .traceTable a:hover svg, .traceRelNotice a:hover svg { color: var(--text-primary); }
 .traceBlocking { margin: 12px 0 0; padding: 0; list-style: none; }
 .traceBlocking li { padding: 8px 0; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); line-height: 1.6; }
 
@@ -1840,7 +1872,8 @@ label.privRow { cursor: pointer; }
 .traceLeadNode { min-width: 0; display: grid; gap: 4px; }
 .traceLeadNode.end { justify-items: end; text-align: right; }
 .traceLeadNode small, .traceLeadGap small { color: var(--text-tertiary); font-size: 11px; }
-.traceLeadNode > span { color: var(--text-secondary); font-size: 12px; }
+.traceLeadNode > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 12px; }
+.traceLeadNode.end > span { justify-content: flex-end; }
 .traceLeadNode > span a { display: inline-flex; }
 .traceLeadGap { display: grid; justify-items: center; gap: 5px; text-align: center; }
 .traceLeadGap strong { color: var(--accent); font: 500 14px var(--font-mono); }
@@ -1880,9 +1913,15 @@ label.privRow { cursor: pointer; }
 .traceStrip > .traceDot.match { z-index: 1; }
 
 .traceTable { margin-top: 14px; }
-.traceRow { min-height: 40px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, .7fr); align-items: center; gap: 12px; padding: 0 8px; border-top: 1px solid var(--border-subtle); }
+.traceRow { min-height: 40px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, .7fr); align-items: center; gap: 12px; padding: 6px 8px; border-top: 1px solid var(--border-subtle); }
+.traceTable.candidates .traceRow { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.05fr) minmax(0, 1.35fr) minmax(0, .65fr); }
+.traceTable.relationships .traceRow { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, .65fr); }
 .traceTable.activity .traceRow { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, .8fr); }
 .traceTable.activity .traceRow:first-child { border-top: 0; }
+.traceRelNotice { max-width: 680px; margin: 10px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.65; }
+.traceRelNotice .traceAddress, .traceRelNotice a { vertical-align: middle; }
+.traceRelDetail { min-width: 0; display: grid; gap: 2px; }
+.traceRelFraming { color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
 .traceRow.head { min-height: 32px; border-top: 0; color: var(--text-tertiary); font-size: 11px; }
 .traceRow.match { background: var(--accent-tint); box-shadow: inset 2px 0 var(--accent); }
 .traceRow > :last-child { text-align: right; }
@@ -1943,9 +1982,10 @@ label.privRow { cursor: pointer; }
   .traceRow > :nth-child(4) { grid-area: d; }
   .traceTable.activity .traceRow { grid-template-areas: "a c" "b c"; }
   /* A candidate's clue can be long, so it takes its own line under the wallet and deposit. */
-  .traceTable.candidates .traceRow { grid-template-areas: "a d" "b b" "c c"; }
-  .traceTable.candidates .traceRow > :nth-child(3) { text-align: left; }
-  .traceTable.candidates .traceRow > :nth-child(4) { text-align: right; }
+  .traceTable.candidates .traceRow, .traceTable.relationships .traceRow { grid-template-areas: "a d" "b b" "c c"; }
+  .traceTable.candidates .traceRow > :nth-child(3), .traceTable.relationships .traceRow > :nth-child(3) { text-align: left; }
+  .traceTable.candidates .traceRow > :nth-child(4), .traceTable.relationships .traceRow > :nth-child(4) { text-align: right; }
+  .traceMetaEntities { margin-left: 0; }
   .traceRow.head { display: none; }
   .traceRow > span:empty { display: none; }
 }
