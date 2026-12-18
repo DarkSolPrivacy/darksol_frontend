@@ -887,23 +887,21 @@ export default function TracePage({ signature = '', walletSession = null, onTrac
   return <div className={`tracePage${landing ? ' landing' : ''}`}>
     {landing && <header className="traceHeader">
       <h1>Check if your wallet left a trail</h1>
-      <p className="traceSub">Paste any Solana address or privacy pool tx to see every traceable transfer.</p>
     </header>}
     <form className={`traceSearch${landing ? '' : ' compact'}`} onSubmit={submit} noValidate>
-      {landing && <label className="paymentFieldLabel" htmlFor="traceSignature">Solana wallet address or tx hash</label>}
       <div className="traceSearchRow">
         <input id="traceSignature" value={input} onChange={(event) => { setInput(event.target.value); setInvalid(false) }}
           placeholder="Paste a wallet address, tx hash, or Solscan link" spellCheck={false} autoComplete="off"
           aria-label="Solana wallet address or privacy pool tx hash" aria-invalid={invalid} aria-describedby={invalid ? 'traceSignatureError' : undefined} />
-        <button className="paymentPrimary" type="submit" disabled={result.state === 'loading'}>Trace <ArrowRight /></button>
+        <button className={landing ? 'paymentPrimary' : 'ghost traceCompactSubmit'} type="submit" disabled={result.state === 'loading'}>Trace <ArrowRight /></button>
       </div>
       {invalid && <p className="paymentAmountError" id="traceSignatureError" role="status">Enter a valid Solana wallet address or transaction hash.</p>}
       {landing && !invalid && <div className="traceWalletQuick">
         {(connectedAddress || walletSession?.connectWallet) && <button type="button" className="traceMyWallet" onClick={checkOwnWallet} disabled={walletSession?.connecting}>
           <Wallet aria-hidden="true" />
           {connectedAddress
-            ? <><span>Check my wallet</span><code>{shortSignature(connectedAddress)}</code></>
-            : <span>Connect wallet to check yours</span>}
+            ? <><span>Use my address</span><code>{shortSignature(connectedAddress)}</code></>
+            : <span>Use my address</span>}
           <ArrowRight aria-hidden="true" />
         </button>}
         <p className="traceLandingHint">Checks Privacy Cash, Cloak, and Umbra v2 across SOL, USDC, and USDT.</p>
