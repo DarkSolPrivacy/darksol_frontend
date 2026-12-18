@@ -1878,7 +1878,7 @@ label.privRow { cursor: pointer; }
 .entityLogo.lg.fallback { font-size: 13px; color: var(--text-primary); }
 
 .traceAddress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; min-width: 0; }
-.traceHero a, .traceTable a, .traceTrailGroupHead a {
+.traceHero a, .traceEditorialHero a, .traceTable a, .traceTrailGroupHead a {
   width: fit-content;
   display: inline-flex;
   align-items: center;
@@ -1886,9 +1886,9 @@ label.privRow { cursor: pointer; }
   color: var(--text-primary);
   text-decoration: none;
 }
-.traceHero a code, .traceTable a code, .traceTrailGroupHead a code { font-size: 12px; white-space: nowrap; }
-.traceHero a svg, .traceTable a svg, .traceTrailGroupHead a svg { width: 12px; height: 12px; flex: none; color: var(--text-tertiary); transition: color .15s; }
-.traceHero a:hover svg, .traceTable a:hover svg, .traceTrailGroupHead a:hover svg { color: var(--text-primary); }
+.traceHero a code, .traceEditorialHero a code, .traceTable a code, .traceTrailGroupHead a code { font-size: 12px; white-space: nowrap; }
+.traceHero a svg, .traceEditorialHero a svg, .traceTable a svg, .traceTrailGroupHead a svg { width: 12px; height: 12px; flex: none; color: var(--text-tertiary); transition: color .15s; }
+.traceHero a:hover svg, .traceEditorialHero a:hover svg, .traceTable a:hover svg, .traceTrailGroupHead a:hover svg { color: var(--text-primary); }
 
 /* Hero card: verdict + visual flow */
 .traceHero {
@@ -2035,7 +2035,6 @@ label.privRow { cursor: pointer; }
   border-color: var(--trace-safe-line);
   background: var(--bg-input);
 }
-.traceShieldIcon { width: 16px; height: 16px; flex: none; color: var(--positive); }
 
 /* Center pool hop */
 .traceNode.pool {
@@ -2264,6 +2263,13 @@ label.privRow { cursor: pointer; }
   transition: transform .18s var(--ease), color .15s;
 }
 .traceAccordion.open .traceAccordionChevron { transform: rotate(180deg); color: var(--text-secondary); }
+.traceAccordionWrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows .22s var(--ease);
+}
+.traceAccordion.open .traceAccordionWrap { grid-template-rows: 1fr; }
+.traceAccordionInner { overflow: hidden; min-height: 0; }
 .traceAccordionBody {
   padding: 14px 18px 18px;
   border-top: 1px solid var(--border-subtle);
@@ -2544,6 +2550,40 @@ label.privRow { cursor: pointer; }
 }
 .traceWalletRow.strongest { border-color: rgba(240, 113, 120, .2); }
 .traceWalletRow.strongest:hover { border-color: var(--trace-danger-line); }
+.traceWalletRow.hidden {
+  border-color: rgba(255, 255, 255, .045);
+  background: rgba(255, 255, 255, .016);
+}
+.traceWalletRow.hidden :is(.traceWalletAmt, .traceWalletFlow, .traceWalletEnd) {
+  opacity: .58;
+  transition: opacity .15s;
+}
+.traceWalletRow.hidden:is(:hover, :focus-visible) {
+  border-color: var(--border-default);
+  background: rgba(255, 255, 255, .035);
+}
+.traceWalletRow.hidden:is(:hover, :focus-visible) :is(.traceWalletAmt, .traceWalletFlow, .traceWalletEnd) {
+  opacity: .9;
+}
+
+.traceHero.traceWalletHero.hidden { border-color: var(--border-subtle); }
+.traceHero.traceWalletHero.hidden .traceHeroHead h2 { color: var(--text-primary); }
+.traceWalletHero .tracePill.hidden {
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  border-color: rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, .025);
+  color: rgba(255, 255, 255, .48);
+  font-weight: 500;
+}
+.traceWalletHero .tracePill.hidden::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .3);
+}
 
 .traceRowStatus {
   display: inline-flex;
@@ -2570,9 +2610,20 @@ label.privRow { cursor: pointer; }
   color: var(--accent);
 }
 .traceRowStatus.hidden {
-  border-color: var(--trace-safe-line);
-  background: var(--trace-safe-tint);
-  color: var(--positive);
+  gap: 6px;
+  padding: 3px 2px;
+  border-color: transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, .38);
+  font-weight: 500;
+}
+.traceRowStatus.hidden::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .26);
 }
 
 .traceWalletAmt {
@@ -2645,8 +2696,245 @@ label.privRow { cursor: pointer; }
   font-size: 11.5px;
 }
 
+/* Exposed Tx — Option C (Obsidian Editorial: pure black & white filmstrip) */
+.traceEditorial .entityBadge {
+  border-color: rgba(255, 255, 255, .1);
+  border-radius: var(--radius-sm);
+  background: #141414;
+}
+.traceEditorial .entityLogo.lg {
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  border-radius: 5px;
+  background: #161616;
+  border: 1px solid rgba(255, 255, 255, .1);
+}
+.traceEditorial .traceMiniEntity {
+  border-color: rgba(255, 255, 255, .1);
+  border-radius: var(--radius-sm);
+  background: #141414;
+  color: var(--text-secondary) !important;
+}
+.traceEditorial .traceMiniEntity:hover {
+  border-color: rgba(255, 255, 255, .24);
+  color: var(--text-primary) !important;
+}
+
+.traceEditorialHero { padding: 10px 0 4px; }
+.traceEditorialBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.traceEditorialTag {
+  padding-bottom: 2px;
+  border-bottom: 1px solid #F2F2F2;
+  color: #F2F2F2;
+  font: 500 11px var(--font-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.traceEditorialTag.probable {
+  border-bottom-color: rgba(255, 255, 255, .45);
+  color: var(--text-primary);
+}
+.traceEditorialHead { margin-top: 14px; }
+.traceEditorialHead h2 {
+  color: #FFF;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -.03em;
+  line-height: 1.16;
+}
+.traceEditorialSub {
+  max-width: 620px;
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.traceFilmWrap { margin-top: 24px; }
+.traceFilmstrip {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid rgba(255, 255, 255, .12);
+  background: #0C0C0C;
+}
+.traceFilmCell {
+  min-width: 0;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px 15px;
+  transition: background-color .15s;
+  animation: ds-film-cell .36s var(--ease) backwards;
+}
+.traceFilmCell:hover { background: rgba(255, 255, 255, .022); }
+.traceFilmCell + .traceFilmCell { border-left: 1px solid rgba(255, 255, 255, .12); }
+.traceFilmCell:nth-child(1) { animation-delay: .03s; }
+.traceFilmCell:nth-child(2) { animation-delay: .08s; }
+.traceFilmCell:nth-child(3) { animation-delay: .13s; }
+.traceFilmCell:nth-child(4) { animation-delay: .18s; }
+.traceFilmCell:nth-child(5) { animation-delay: .23s; }
+.traceFilmCell.pool { background: #141414; }
+.traceFilmCell.pool:hover { background: #181818; }
+
+.traceFilmTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.traceFilmLabel {
+  color: var(--text-tertiary);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traceFilmBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 2px;
+}
+.traceFilmBrand strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traceFilmSub {
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.traceFilmMain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: 13px;
+}
+.traceFilmTx {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-tertiary);
+  font: 11px var(--font-mono);
+}
+.traceFilmTx a code { color: var(--text-tertiary); font-size: 11px; }
+.traceFilmTx a:hover code { color: var(--text-secondary); }
+.traceFilmPool {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.traceEclipseRing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  animation: ds-eclipse-pulse 3.2s ease-in-out infinite;
+}
+.traceFilmAmount {
+  color: #FFF;
+  font: 600 15.5px var(--font-mono);
+  letter-spacing: -.02em;
+  white-space: nowrap;
+}
+.traceFilmLag {
+  color: var(--text-primary);
+  font: 400 11px var(--font-mono);
+  white-space: nowrap;
+}
+
+.traceCta.editorial {
+  margin-top: 20px;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, .1);
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 0;
+  background: transparent;
+}
+.traceCtaEditorialCopy {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.traceCtaEditorialCopy strong {
+  color: #FFF;
+  font-weight: 500;
+  margin-right: 6px;
+}
+
+.traceDrawers.editorial {
+  gap: 0;
+  margin-top: 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+}
+.traceDrawers.editorial .panel.traceAccordion {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 0;
+  background: transparent;
+}
+.traceDrawers.editorial .traceAccordionHead { padding: 11px 12px; }
+.traceDrawers.editorial .traceAccordionBody {
+  padding: 12px 12px 18px;
+  border-top-color: rgba(255, 255, 255, .06);
+}
+.traceEditorial .traceAccPills em.strongest { color: #F2F2F2; }
+.traceEditorial .traceAccPills em.probable { color: var(--text-secondary); }
+.traceEditorial :is(.traceTierCounts li, .traceTier).strongest { --tier: #F2F2F2; }
+.traceEditorial :is(.traceTierCounts li, .traceTier).probable { --tier: var(--text-secondary); }
+.traceEditorial .traceTier.strongest .traceRow {
+  background: rgba(255, 255, 255, .035);
+  box-shadow: inset 2px 0 #F2F2F2;
+}
+.traceEditorial .traceRow.match {
+  background: rgba(255, 255, 255, .03);
+  box-shadow: inset 2px 0 var(--text-secondary);
+}
+
+.traceHowEditorial { display: grid; }
+.traceHowEditorialRow {
+  display: grid;
+  grid-template-columns: 28px 164px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 10px 0;
+}
+.traceHowEditorialRow + .traceHowEditorialRow { border-top: 1px solid var(--border-subtle); }
+.traceHowEditorialRow > code { color: var(--text-tertiary); font: 400 11px var(--font-mono); }
+.traceHowEditorialRow > h3 { color: var(--text-primary); font-size: 12.5px; font-weight: 500; }
+.traceHowEditorialRow > p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+
 @media (max-width: 880px) {
   .traceFlow { flex-direction: column; align-items: stretch; }
+  .traceFilmstrip { flex-direction: column; }
+  .traceFilmCell + .traceFilmCell { border-left: 0; border-top: 1px solid rgba(255, 255, 255, .12); }
   .traceNode, .traceNode.pool, .traceNode.entity { max-width: none; flex: none; }
   .traceNode.pool { flex-direction: row; justify-content: space-between; text-align: left; }
   .traceBeam, .traceBeam.wing { flex: 0 0 20px; width: 100%; height: 20px; }
@@ -2672,7 +2960,10 @@ label.privRow { cursor: pointer; }
   .app > main > .tracePage.landing { padding-top: 28px; }
   .traceHeader h1 { font-size: 23px; }
   .traceHeroHead h2 { font-size: 22px; }
+  .traceEditorialHead h2 { font-size: 24px; }
   .traceHowGrid { grid-template-columns: 1fr; }
+  .traceHowEditorialRow { grid-template-columns: 26px minmax(0, 1fr); }
+  .traceHowEditorialRow > p { grid-column: 2; }
   .traceCta { flex-direction: column; align-items: flex-start; }
   .traceCtaButton { width: 100%; }
   .traceWalletRow {
@@ -2721,6 +3012,8 @@ label.privRow { cursor: pointer; }
 @keyframes ds-drawer { from { transform: translateX(100%); } }
 @keyframes ds-toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
 @keyframes ds-toast-out { to { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes ds-film-cell { from { opacity: .2; background-color: rgba(255, 255, 255, .04); } to { opacity: 1; } }
+@keyframes ds-eclipse-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .18); } 50% { box-shadow: 0 0 0 5px rgba(255, 255, 255, 0); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

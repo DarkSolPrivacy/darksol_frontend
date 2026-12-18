@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, LoaderCircle, ShieldCheck, Wallet } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, LoaderCircle, Wallet } from 'lucide-react'
 import { LOGOS } from '../protocols/registry.js'
 import { entityBadgeInfo } from './entity-logos.js'
 import {
@@ -85,7 +85,11 @@ function Accordion({ title, summary = null, defaultOpen = false, children }) {
       {summary && <span className="traceAccordionSummary">{summary}</span>}
       <ChevronDown className="traceAccordionChevron" aria-hidden="true" />
     </button>
-    {open && <div className="traceAccordionBody">{children}</div>}
+    <div className="traceAccordionWrap" inert={!open || undefined}>
+      <div className="traceAccordionInner">
+        <div className="traceAccordionBody">{children}</div>
+      </div>
+    </div>
   </section>
 }
 
@@ -99,8 +103,7 @@ function wingHighlights(side, data, protocol) {
   })
 }
 
-// Branded CEX / Casino / Card / Bridge / DEX wing node in the visual money flow.
-function TrailWing({ side, data, protocol, anchorBlockTime }) {
+function resolveWingData(side, data, protocol, anchorBlockTime) {
   const highlights = wingHighlights(side, data, protocol)
   const direct = data?.directEntity && !(data.directEntity.category === 'privacy_pool' && data.directEntity.id === protocol)
     ? data.directEntity
@@ -117,6 +120,48 @@ function TrailWing({ side, data, protocol, anchorBlockTime }) {
   const timeText = formatTrailTiming(seconds, timing)
   const actionText = primary ? formatTrailWingLabel(primary, side) : (info.categoryLabel ?? 'Known service')
   const extras = highlights.slice(1, 3)
+  return { primary, info, timeText, actionText, extras }
+}
+
+function resolveFlowContext(report, verdict, lead) {
+  const linkage = report.linkage ?? null
+  const asset = report.deployment?.asset ?? null
+  const amounts = report.target.amounts ?? null
+  const candidate = verdict?.candidate ?? null
+  const tone = verdict?.tone ?? 'pending'
+  const exposed = tone === 'strongest' || tone === 'probable'
+
+  const depositSig = candidate?.signature ?? lead?.signature ?? null
+  const depositorWallet = candidate?.wallet ?? (depositSig ? depositorOf(report, depositSig) : null)
+  const depositorEntity = entityOf(report, depositorWallet)
+  const recipientWallet = recipientOf(report)
+  const recipientEntity = entityOf(report, recipientWallet)
+
+  // Match deposit blockTime when available for accurate before-deposit trail timestamps.
+  const matchedDeposit = depositSig
+    ? (report.related ?? []).find((row) => row.relation === 'same_amount_deposit' && row.signature === depositSig)
+      ?? linkage?.top?.find((entry) => entry.lastDeposit?.signature === depositSig)?.lastDeposit
+    : null
+  const depositBlockTime = matchedDeposit?.blockTime ?? null
+  const withdrawalBlockTime = report.target.blockTime ?? linkage?.blockTime ?? null
+
+  const lagSeconds = candidate?.lead ? lead?.seconds : (candidate?.seconds ?? lead?.seconds ?? null)
+  const showLag = exposed && lagSeconds != null
+  const fastLag = showLag && lagSeconds <= 120
+  const protocol = report.target.protocol
+
+  return {
+    linkage, asset, amounts, candidate, tone, exposed,
+    depositSig, depositorWallet, depositorEntity, recipientWallet, recipientEntity,
+    depositBlockTime, withdrawalBlockTime, lagSeconds, showLag, fastLag, protocol,
+  }
+}
+
+// Branded CEX / Casino / Card / Bridge / DEX wing node in the visual money flow.
+function TrailWing({ side, data, protocol, anchorBlockTime }) {
+  const wing = resolveWingData(side, data, protocol, anchorBlockTime)
+  if (!wing) return null
+  const { primary, info, timeText, actionText, extras } = wing
 
   const node = <div className={`traceNode entity ${side}`} style={info.color ? { '--entity-color': info.color } : undefined}>
     <div className="traceNodeTop">
@@ -153,32 +198,12 @@ function TrailWing({ side, data, protocol, anchorBlockTime }) {
 
 // The visual chain-of-custody flow: [Before Entity] → Depositor → [Pool · Amount · Lag] → Recipient → [After Entity]
 function MoneyFlow({ report, verdict, lead, trail, trailLoading }) {
-  const linkage = report.linkage ?? null
-  const asset = report.deployment?.asset ?? null
-  const amounts = report.target.amounts ?? null
-  const candidate = verdict?.candidate ?? null
-  const tone = verdict?.tone ?? 'pending'
-  const exposed = tone === 'strongest' || tone === 'probable'
+  const {
+    linkage, asset, amounts, tone, exposed,
+    depositSig, depositorWallet, depositorEntity, recipientWallet, recipientEntity,
+    depositBlockTime, withdrawalBlockTime, lagSeconds, showLag, fastLag, protocol,
+  } = resolveFlowContext(report, verdict, lead)
 
-  const depositSig = candidate?.signature ?? lead?.signature ?? null
-  const depositorWallet = candidate?.wallet ?? (depositSig ? depositorOf(report, depositSig) : null)
-  const depositorEntity = entityOf(report, depositorWallet)
-  const recipientWallet = recipientOf(report)
-  const recipientEntity = entityOf(report, recipientWallet)
-
-  // Match deposit blockTime when available for accurate before-deposit trail timestamps.
-  const matchedDeposit = depositSig
-    ? (report.related ?? []).find((row) => row.relation === 'same_amount_deposit' && row.signature === depositSig)
-      ?? linkage?.top?.find((entry) => entry.lastDeposit?.signature === depositSig)?.lastDeposit
-    : null
-  const depositBlockTime = matchedDeposit?.blockTime ?? null
-  const withdrawalBlockTime = report.target.blockTime ?? linkage?.blockTime ?? null
-
-  const lagSeconds = candidate?.lead ? lead?.seconds : (candidate?.seconds ?? lead?.seconds ?? null)
-  const showLag = exposed && lagSeconds != null
-  const fastLag = showLag && lagSeconds <= 120
-
-  const protocol = report.target.protocol
   const hasBeforeWing = Boolean(exposed && (wingHighlights('before', trail?.before, protocol).length || trail?.before?.directEntity))
   const hasAfterWing = Boolean(wingHighlights('after', trail?.after, protocol).length || trail?.after?.directEntity)
 
@@ -198,7 +223,7 @@ function MoneyFlow({ report, verdict, lead, trail, trailLoading }) {
       ) : (
         <div className="traceNode crowd">
           <span className="traceNodeLabel">Anonymity set</span>
-          <div className="traceNodeMain"><ShieldCheck className="traceShieldIcon" aria-hidden="true" /><strong>{linkage?.candidates != null ? `${formatCount(linkage.candidates)} wallets` : 'Pool crowd'}</strong></div>
+          <div className="traceNodeMain"><strong>{linkage?.candidates != null ? `${formatCount(linkage.candidates)} wallets` : 'Pool crowd'}</strong></div>
           <div className="traceNodeSub"><span>No unique source</span></div>
         </div>
       )}
@@ -237,14 +262,109 @@ function MoneyFlow({ report, verdict, lead, trail, trailLoading }) {
   </div>
 }
 
+// Option C (Obsidian Editorial) wing cell inside the horizontal hairline filmstrip.
+function EditorialWing({ side, data, protocol, anchorBlockTime }) {
+  const wing = resolveWingData(side, data, protocol, anchorBlockTime)
+  if (!wing) return null
+  const { primary, info, timeText, actionText, extras } = wing
+
+  return <div className={`traceFilmCell entity ${side}`}>
+    <div className="traceFilmTop">
+      <span className="traceFilmLabel">{timeText || (side === 'before' ? 'Before deposit' : 'After withdrawal')}</span>
+      {primary?.signature && (
+        <a className="traceEntityTx" href={solscan(primary.signature)} target="_blank" rel="noreferrer" title={`View tx ${primary.signature} on Solscan`} aria-label={`View ${info.name} transaction on Solscan`}>
+          <ArrowUpRight />
+        </a>
+      )}
+    </div>
+    <div className="traceFilmBrand">
+      <EntityLogo info={info} size="lg" />
+      <strong>{info.name}</strong>
+    </div>
+    <span className="traceFilmSub" title={actionText}>{actionText}</span>
+    {extras.length > 0 && <div className="traceEntityExtras">
+      {extras.map((item) => {
+        const extraInfo = entityBadgeInfo(item.entity)
+        if (!extraInfo) return null
+        return <a key={item.entity.id} className="traceMiniEntity" href={solscan(item.signature)} target="_blank" rel="noreferrer"
+          title={`${extraInfo.title} · ${formatTrailWingLabel(item, side)}`}>
+          <EntityLogo info={extraInfo} /><span>{extraInfo.name}</span>
+        </a>
+      })}
+    </div>}
+  </div>
+}
+
+// Option C (Obsidian Editorial) unified horizontal chain-of-custody filmstrip for Exposed Tx.
+function EditorialFlow({ report, verdict, lead, trail, trailLoading }) {
+  const {
+    asset, amounts,
+    depositSig, depositorWallet, depositorEntity, recipientWallet, recipientEntity,
+    depositBlockTime, withdrawalBlockTime, lagSeconds, protocol,
+  } = resolveFlowContext(report, verdict, lead)
+
+  return <div className="traceFilmWrap">
+    <div className="traceFilmstrip">
+      <EditorialWing side="before" data={trail?.before} protocol={protocol} anchorBlockTime={depositBlockTime} />
+
+      <div className="traceFilmCell">
+        <span className="traceFilmLabel">Depositor</span>
+        <div className="traceFilmMain">
+          {depositorWallet
+            ? <Address address={depositorWallet} entity={depositorEntity} />
+            : <span className="traceMuted">Relayed deposit</span>}
+        </div>
+        {depositSig && <div className="traceFilmTx"><span>Tx</span><Transaction signature={depositSig} /></div>}
+      </div>
+
+      <div className="traceFilmCell pool">
+        <div className="traceFilmPool">
+          <span className="traceEclipseRing">
+            <PoolLogo protocol={protocol} name={poolName(report)} className="traceLogo sm" />
+          </span>
+          <span>{POOL_SHORT[protocol] ?? 'Pool'}</span>
+        </div>
+        {amounts && <strong className="traceFilmAmount" title={`${formatAmount(amounts.net, asset)} reached recipient`}>{formatAmount(amounts.gross, asset)}</strong>}
+        <span className="traceFilmLag">{lagSeconds != null ? `+ ${formatSpan(lagSeconds)} later` : 'Shielded hop'}</span>
+      </div>
+
+      <div className="traceFilmCell">
+        <span className="traceFilmLabel">Recipient</span>
+        <div className="traceFilmMain">
+          {recipientWallet
+            ? <Address address={recipientWallet} entity={recipientEntity} />
+            : <span className="traceMuted">Shielded recipient</span>}
+        </div>
+        <div className="traceFilmTx"><span>Tx</span><Transaction signature={report.target.signature} /></div>
+      </div>
+
+      <EditorialWing side="after" data={trail?.after} protocol={protocol} anchorBlockTime={withdrawalBlockTime} />
+    </div>
+
+    {trailLoading && <div className="traceFlowFoot">
+      <span className="traceTrailPulse"><LoaderCircle className="spin" aria-hidden="true" />Checking adjacent wallet txs…</span>
+    </div>}
+  </div>
+}
+
 // Sleek DarkSol value proposition strip right below the hero (only when exposed).
-function DarkSolPayoff({ verdict, onSend }) {
+function DarkSolPayoff({ verdict, onSend, editorial = false }) {
   if (!verdict || (verdict.tone !== 'strongest' && verdict.tone !== 'probable')) return null
 
   function handleClick(event) {
     if (!onSend || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
     event.preventDefault()
     onSend()
+  }
+
+  if (editorial) {
+    return <div className="traceCta editorial">
+      <div className="traceCtaEditorialCopy">
+        <strong>Avoid leaving trails for others to follow.</strong>
+        <span>No extra fees.</span>
+      </div>
+      <a className="paymentPrimary traceCtaButton" href="/" onClick={handleClick}>Send privately <ArrowRight /></a>
+    </div>
   }
 
   return <div className="traceCta exposed">
@@ -430,9 +550,25 @@ function DepositLinks({ report, linkage, asset, slot }) {
 }
 
 // High-level explanation of how DarkSol forensics works without exposing internal heuristics.
-function Details() {
+function Details({ editorial = false }) {
   return <Accordion title="How this was checked" summary="Public on-chain forensics">
-    <div className="traceHowGrid">
+    {editorial ? <div className="traceHowEditorial">
+      <div className="traceHowEditorialRow">
+        <code>01</code>
+        <h3>Pool history</h3>
+        <p>DarkSol continuously indexes public deposits and withdrawals across Solana privacy pools to narrow down which wallets could have funded a withdrawal.</p>
+      </div>
+      <div className="traceHowEditorialRow">
+        <code>02</code>
+        <h3>Forensic correlation</h3>
+        <p>Our model evaluates timing, amounts, and pool activity to rank the depositor wallets an outside observer would link first.</p>
+      </div>
+      <div className="traceHowEditorialRow">
+        <code>03</code>
+        <h3>Surrounding trail</h3>
+        <p>Recent public transactions before the deposit and after the withdrawal are checked against known exchanges, casinos, bridges, and DEXs.</p>
+      </div>
+    </div> : <div className="traceHowGrid">
       <div>
         <h3>Pool history</h3>
         <p>DarkSol continuously indexes public deposits and withdrawals across Solana privacy pools to narrow down which wallets could have funded a withdrawal.</p>
@@ -445,7 +581,7 @@ function Details() {
         <h3>Surrounding trail</h3>
         <p>Recent public transactions before the deposit and after the withdrawal are checked against known exchanges, casinos, bridges, and DEXs.</p>
       </div>
-    </div>
+    </div>}
     <div className="traceHowFoot">
       <span>Uses public Solana data only. A trace shows how activity can be inferred on-chain, not cryptographic proof of ownership.</span>
       <a href="/docs/#red-team">Forensics docs <ArrowUpRight /></a>
@@ -484,6 +620,41 @@ function Report({ report, signature, onSend }) {
 
   const trail = trailState.data
   const trailLoading = trailState.state === 'loading'
+  const exposed = Boolean(traced && verdict && (verdict.tone === 'strongest' || verdict.tone === 'probable'))
+  const metaNode = (kind || LOGOS[report.target.protocol]) && <div className="traceHeroMeta">
+    <PoolLogo protocol={report.target.protocol} name={poolName(report)} className="traceLogo sm" />
+    <span>{POOL_SHORT[report.target.protocol] ?? ''}</span>
+    {amounts && <><strong>{formatAmount(amounts.gross, asset)}</strong></>}
+    {blockTime && <time dateTime={new Date(Number(blockTime) * 1000).toISOString()}>{formatSpan(Date.now() / 1000 - Number(blockTime))} ago</time>}
+  </div>
+
+  if (exposed) {
+    return <div className="traceEditorial">
+      <section className={`traceEditorialHero ${verdict.tone}`}>
+        <div className="traceEditorialBar">
+          <span className={`traceEditorialTag ${verdict.tone}`}>{verdict.badge}</span>
+          {metaNode}
+        </div>
+
+        <div className="traceEditorialHead">
+          <h2>{verdict.title}</h2>
+          {verdict.text && <p className="traceEditorialSub">{verdict.text}</p>}
+        </div>
+
+        {blocking.length > 0 && <ul className="traceBlocking">{blocking.map(({ code, detail }) => <li key={code} title={detail}>{REASON_TITLES[code] ?? detail}</li>)}</ul>}
+
+        <EditorialFlow report={report} verdict={verdict} lead={lead} trail={trail} trailLoading={trailLoading} />
+      </section>
+
+      <DarkSolPayoff verdict={verdict} onSend={onSend} editorial />
+
+      <div className="traceDrawers editorial">
+        <Candidates report={report} />
+        <WalletTrailDrawer report={report} trail={trail} lead={lead} verdict={verdict} />
+        <Details editorial />
+      </div>
+    </div>
+  }
 
   return <>
     <section className={`panel traceHero ${tone}`}>
@@ -491,12 +662,7 @@ function Report({ report, signature, onSend }) {
         <span className={`tracePill ${tone}`}>
           {verdict?.badge ?? (deposit ? 'Deposit' : report.status === 'not_indexed' ? 'Not indexed' : 'Status')}
         </span>
-        {(kind || LOGOS[report.target.protocol]) && <div className="traceHeroMeta">
-          <PoolLogo protocol={report.target.protocol} name={poolName(report)} className="traceLogo sm" />
-          <span>{POOL_SHORT[report.target.protocol] ?? ''}</span>
-          {amounts && <><strong>{formatAmount(amounts.gross, asset)}</strong></>}
-          {blockTime && <time dateTime={new Date(Number(blockTime) * 1000).toISOString()}>{formatSpan(Date.now() / 1000 - Number(blockTime))} ago</time>}
-        </div>}
+        {metaNode}
       </div>
 
       {verdict ? <div className="traceHeroHead">
@@ -596,7 +762,7 @@ function WalletReport({ report, onSelectTx, onSend }) {
   }, [report.items, filter])
 
   return <>
-    <section className={`panel traceHero ${verdict?.tone ?? 'neutral'}`}>
+    <section className={`panel traceHero traceWalletHero ${verdict?.tone ?? 'neutral'}`}>
       <div className="traceHeroBar">
         <span className={`tracePill ${verdict?.tone ?? 'neutral'}`}>{verdict?.badge ?? 'Wallet'}</span>
         <div className="traceHeroMeta">
